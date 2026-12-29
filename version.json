@@ -1,7 +1,9 @@
 {
- "version": "1.7",
- "sha256": "305e0a8d798b9c2f98a012981841310738e8b67fea7f91df62030bcf7c2145c6",
+ "version": "1.8",
+ "sha256": "8e41087d7bfef89f8b9256285394832b6aba622929634a06391f5ce24c672d5f",
  "neu": [
-  "Updates funktionieren jetzt auch mit einer privaten GitHub-Ablage"
+  "Neuer Kalender: Wochenraster mit Uhrzeiten, am Handy eine Liste mit Farbpunkten",
+  "Termine für alle stehen nur noch einmal da",
+  "Oben auf einen Namen tippen zeigt nur diese Person"
  ]
 }
