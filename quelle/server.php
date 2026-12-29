@@ -268,17 +268,23 @@ function fz_falsch(array $z, string $text): void {
 
 /* ---------- Updates aus der GitHub-Ablage ---------- */
 const FZ_ABLAGE = 'https://raw.githubusercontent.com/Herr2Bert/Familienzentrale/main/';
-function fz_ablage(string $pfad): string {
-    $u = FZ_ABLAGE . $pfad; $code = 0;
+const FZ_ABLAGE_PRIVAT = 'https://api.github.com/repos/Herr2Bert/Familienzentrale/contents/';
+/* Mit Schlüssel geht es auch, wenn die Ablage privat ist. Der Schlüssel verlässt den Server nur in Richtung GitHub. */
+function fz_ablage(string $pfad, string $gh = ''): string {
+    $u = ($gh === '' ? FZ_ABLAGE : FZ_ABLAGE_PRIVAT) . $pfad; $code = 0;
     if (!function_exists('curl_init')) fz_fehler(500, 'Auf dem Server fehlt cURL, deshalb geht das Update hier nicht.');
     $c = curl_init($u);
     curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 25, CURLOPT_ENCODING => '', CURLOPT_USERAGENT => 'Familienzentrale']);
+    if ($gh !== '') curl_setopt($c, CURLOPT_HTTPHEADER, ['Authorization: Bearer ' . $gh, 'Accept: application/vnd.github.raw+json', 'X-GitHub-Api-Version: 2022-11-28']);
     $t = curl_exec($c); $code = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+    if ($code === 404 && $gh === '') fz_fehler(502, 'Die GitHub-Ablage ist privat. Bitte trag einen Schlüssel ein.');
+    if ($code === 401) fz_fehler(502, 'GitHub nimmt den Schlüssel nicht an. Er ist abgelaufen oder unvollständig kopiert.');
+    if ($gh !== '' && ($code === 403 || $code === 404)) fz_fehler(502, 'Der Schlüssel darf die Ablage „Familienzentrale“ nicht lesen. Bitte bei GitHub die Ablage auswählen und „Contents“ auf „Read-only“ stellen.');
     if ($code !== 200 || !is_string($t)) fz_fehler(502, 'Die Updates sind gerade nicht erreichbar. Bitte später noch einmal probieren.');
     return $t;
 }
-function fz_neueste(): array {
-    $v = json_decode(fz_ablage('version.json'), true);
+function fz_neueste(string $gh = ''): array {
+    $v = json_decode(fz_ablage('version.json', $gh), true);
     if (!is_array($v) || !preg_match('/^\d{1,3}(\.\d{1,3}){1,3}$/', (string) ($v['version'] ?? '')) || !preg_match('/^[0-9a-f]{64}$/', (string) ($v['sha256'] ?? ''))) fz_fehler(502, 'Die Angaben zur neuen Version sind unvollständig.');
     $neu = array_slice(array_map(fn($x) => mb_substr((string) $x, 0, 200), array_filter(is_array($v['neu'] ?? null) ? $v['neu'] : [], 'is_string')), 0, 12);
     return ['version' => $v['version'], 'sha256' => $v['sha256'], 'neu' => $neu];
@@ -526,7 +532,7 @@ if (isset($_GET['api'])) {
             if (($in['was'] ?? '') === 'ical') $z['ical'] = fz_zufall(16);
             fz_schreiben('zugang', $z);
         }
-        fz_antwort(['tafel' => $z['tafel'], 'ical' => $z['ical'], 'geraete' => count($z['tokens'])]);
+        fz_antwort(['tafel' => $z['tafel'], 'ical' => $z['ical'], 'geraete' => count($z['tokens']), 'gh' => isset($z['gh'])]);
     }
     if ($was === 'update') {
         $w = (string) ($in['was'] ?? ''); $alt = fz_lesen('vorige');
@@ -535,10 +541,21 @@ if (isset($_GET['api'])) {
             $code = (string) base64_decode((string) $alt['c']); fz_code_pruefen($code); fz_einspielen($code); @unlink(FZ_ORDNER . '/vorige.php');
             fz_antwort(['ok' => 1]);
         }
-        fclose($sperre); $v = fz_neueste(); $da = version_compare($v['version'], FZ_VERSION, '>');
+        if ($w === 'schluessel') {
+            $n = trim((string) ($in['s'] ?? ''));
+            if ($n !== '') {
+                if (!preg_match('/^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/', $n)) fz_fehler(400, 'Das ist kein GitHub-Schlüssel. Er beginnt mit github_pat_');
+                fclose($sperre); fz_neueste($n); $sperre = fz_sperre(); $z = fz_lesen('zugang') ?? [];
+            }
+            if ($n === '') unset($z['gh']); else $z['gh'] = $n;
+            fz_schreiben('zugang', $z);
+            fz_antwort(['ok' => 1]);
+        }
+        $gh = (string) ($z['gh'] ?? '');
+        fclose($sperre); $v = fz_neueste($gh); $da = version_compare($v['version'], FZ_VERSION, '>');
         if ($w !== 'holen') fz_antwort(['da' => $da, 'version' => $v['version'], 'neu' => $v['neu'], 'vorige' => $alt['v'] ?? '']);
         if (!$da) fz_fehler(409, 'Ihr habt schon die neueste Version.');
-        $code = fz_ablage("versionen/index-$v[version].php");
+        $code = fz_ablage("versionen/index-$v[version].php", $gh);
         if (!hash_equals($v['sha256'], hash('sha256', $code)) || strpos($code, "const FZ_VERSION = '$v[version]';") === false) fz_fehler(502, 'Die neue Version passt nicht zu ihrer Prüfsumme. Es wurde nichts geändert.');
         fz_code_pruefen($code);
         $sperre = fz_sperre();

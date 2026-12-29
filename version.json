@@ -1,7 +1,7 @@
 {
- "version": "1.6",
- "sha256": "555b371ae61099068564491cbb97fde5006d21699e8a6e920d8a9796770c5c5a",
+ "version": "1.7",
+ "sha256": "305e0a8d798b9c2f98a012981841310738e8b67fea7f91df62030bcf7c2145c6",
  "neu": [
-  "Beim Packen gibt es weitere Vorschläge zum Antippen, zum Beispiel GoPro, Rückenprotektor oder Skischloss"
+  "Updates funktionieren jetzt auch mit einer privaten GitHub-Ablage"
  ]
 }
