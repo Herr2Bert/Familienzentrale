@@ -285,6 +285,17 @@ const RVOR=[
  ['*',14,'nb','Kaffee und Tee'],['*',14,'nb','Salz, Öl und Gewürze'],['*',14,'nb','Nudeln und Sugo für den ersten Abend'],['*',14,'nb','Frühstück für den ersten Morgen'],['*',14,'nb','Geschirrtücher und Schwamm'],['*',14,'nb','Klopapier und Müllsäcke'],
  ['*',15,'ah','Vignette und Mautstrecken prüfen'],['SRET',15,'ah','Schneeketten'],['SRET',15,'a','Eiskratzer und Schneebesen'],['SRET',15,'ah','Frostschutz für die Scheiben'],['S',15,'a','Dachbox, Skiträger oder Skisack'],['SRET',15,'ah','Decke'],['*',15,'ah','Warnwesten, Pannendreieck und Verbandszeug'],['*',15,'ak','Kindersitze'],['BWLMC',15,'ah','Sonnenschutz für die Autofenster'],['BLMC',15,'a','Kühltasche mit Jause'],
  ['*',16,'f','Flüssigkeiten im durchsichtigen Beutel'],['*',16,'f','Kaugummi oder Zuckerl für Start und Landung'],['*',16,'fz','Jause für unterwegs'],['*',16,'f','Ein Wechselgewand im Handgepäck']];
+/* Weitere Ideen, die man antippen kann: Kategorien, Gruppe, Kennzeichen (p, k, a), Namen */
+const RIDEE=[
+ ['SREBWLMC',13,'','GoPro oder Helmkamera'],['SR',13,'','Helmhalterung und Brustgurt'],['SREBWLMC',13,'','Ersatzakkus und Speicherkarte'],['SRELM',13,'','Selfie-Stick'],['S',13,'p','Helmlautsprecher oder Kopfhörer'],['SRC',13,'','Funkgeräte'],['S',13,'','App vom Skigebiet laden'],['SRE',13,'p','Handyhülle mit Band'],['SM',13,'','Ortungsanhänger für Rucksack und Gepäck'],['TBWLMC',13,'','Wasserdichte Handyhülle'],['RBLMC',13,'','Bluetooth-Lautsprecher'],
+ ['S',2,'p','Rückenprotektor'],['S',2,'','Ersatzglas oder Brille für schlechte Sicht'],['S',2,'','Handgelenkschoner fürs Snowboard'],['S',2,'','Skischloss'],['S',2,'','Klettbänder für die Ski'],['S',2,'','Skiwachs'],['S',2,'','Kleines Multitool'],['S',2,'','Putztuch und Antibeschlagspray'],['S',2,'','LVS-Gerät, Schaufel und Sonde fürs Gelände'],
+ ['SRE',4,'p','Sturmhaube'],['SRE',4,'p','Dünne Unterziehhandschuhe'],['SRE',4,'p','Stirnband'],['S',4,'','Beheizbare Handschuhe oder Socken'],['S',4,'','Zehenwärmer'],
+ ['SR',10,'','Kleine Erste-Hilfe-Tasche'],['SR',10,'','Rettungsdecke'],['S',10,'','Pistenplan'],['SRE',10,'','Sitzkissen'],['SRE',10,'','Schokolade'],['SRE',10,'','Suppe in der Thermoskanne'],['SR',10,'','Pfeiferl für den Notfall'],['S',10,'','Kleingeld für Hütte und Skidepot'],['SRE',10,'p','Sonnenbrille'],
+ ['S',12,'k','Skigurt oder Leine für die Kinder'],['SR',12,'k','Leuchtwesten für die Kinder'],['S',12,'k','Name und Telefonnummer in Helm und Ski'],['S',12,'k','Rutscherl für die Pause'],['SRE',12,'k','Gummibärli zur Motivation'],['E',12,'k','Eislaufhilfe für die Kinder'],
+ ['S',7,'p','Skischuhtasche'],['S',7,'','Schuhtrockner'],['SRE',7,'p','Schlapfen fürs Auto'],['S',7,'','Altes Handtuch zum Abtrocknen der Ski'],['S',7,'','Schuhlöffel'],
+ ['SRET',15,'a','Starthilfekabel'],['SRET',15,'a','Schneeschaufel'],['SRET',15,'a','Unterlage für nasse Schuhe'],['*',15,'a','Kleingeld fürs Parken'],
+ ['R',3,'','Zugseil für die Rodel'],['R',3,'p','Alte Schuhe zum Bremsen'],['T',8,'','Buch oder Zeitschrift'],['T',8,'','Ohrstöpsel'],['T',8,'','Körpercreme'],['W',8,'','Tauchringe'],
+ ['BLMC',9,'','Schnorchel und Flossen'],['BLM',9,'','Stand-up-Paddle mit Pumpe'],['BLM',9,'','Federball oder Beachball'],['BLM',9,'','Hängematte'],['BLM',9,'','Heringe und Sandsäcke für den Schirm'],['BLMC',9,'','Fernglas'],['LC',9,'','Angelzeug und Fischerkarte'],['BLMC',9,'','Spielkarten']];
 /* Ältere Listen kannten nur Skitag, Skiurlaub und Sommerurlaub */
 const rK=r=>r.k?.length?r.k.filter(x=>RKAT[x]):r.art==='sommer'?['meer']:['ski'];
 const rTage=r=>r.z==='std'?0:+r.z||(r.art==='tag'?1:r.d&&r.bis?diff(r.d,r.bis)+1:r.art?7:1);
@@ -367,6 +378,7 @@ S.reise=()=>{
   <div class="rst">${balken(s)}<b>${s.v===s.n&&s.n?'Alles dabei':s.v+' von '+s.n}</b></div>
   <div class="wahl filter" role="group" aria-label="Packliste von">${M.length>1?M.map(p=>ch(p,pname(p),pfarbe(p))).join(''):''}${ch('alle','Gemeinsames')}</div>
   <div class="schmal"><form class="neu" data-f="pack"><input id="packNeu" autocomplete="off" enterkeyhint="done" maxlength="80" placeholder="${packF&&packF!=='alle'?'Was braucht '+esc(pname(packF))+' noch?':'Was fehlt noch?'}" aria-label="Auf die Packliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
+  ${!rVorbei(r)&&ideen(r,rOffen).length?`<button class="kn" data-a="ideen" style="margin-bottom:10px">${ic('plus')}Weitere Vorschläge</button>`:''}
   <label class="schalter schmal"><span>Eingepacktes ausblenden</span><input type="checkbox" data-c="packAus" ${packAus?'checked':''}></label>
   <div class="spalten">${G.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${esc(n)}</h3><div class="liste">${l.map(([id,x])=>zPack(id,x,r)).join('')}</div></section>`).join('')||`<div class="liste"><div class="leer">${L.length?'Alles eingepackt. Gute Fahrt!':'Hier steht noch nichts.'}</div></div>`}</div>
   ${aus.length?`<section style="margin-top:8px"><h2 style="margin-bottom:9px">Diesmal ausgelassen</h2><div class="wahl">${aus.map(([id,x])=>`<button data-a="packZurueck" data-id="${id}">${esc(x.t)}</button>`).join('')}</div></section>`:''}
@@ -422,6 +434,18 @@ function reiseForm(id,vor){
   };
   id||vor?.k?wann():was();
 }
+const ideen=(r,rid)=>{const L=rK(r).map(x=>RKAT[x][0]),da=new Set(sachen(rid).filter(([,x])=>!x.nein).map(([i])=>i.slice(rid.length+1)));
+  return RIDEE.filter(([k,,f])=>(k==='*'||L.some(x=>k.includes(x)))&&(!f.includes('k')||r.kind)&&(!f.includes('a')||(r.an||'auto')==='auto')).map(([,g,f,t])=>({t,g:RGR[g],je:f.includes('p'),s:slug(t)})).filter(x=>!da.has(x.s))};
+/* Fenster zum Antippen: einmal tippen nimmt es auf die Liste, noch einmal wieder herunter */
+function ideenForm(){
+  const rid=rOffen,r=D.reise[rid];if(!r)return;const I=ideen(r,rid);
+  fenster('Weitere Vorschläge',`<p class="leise" style="margin-bottom:14px">Tipp an, was mit soll. Es wird auch beim nächsten Mal bei ${esc(rKatT(r))} vorgeschlagen.</p>${[...new Set(I.map(x=>x.g))].map(g=>`<div class="f"><span>${esc(g)}</span><div class="wahl neutral">${I.map((x,i)=>x.g===g?`<button type="button" data-d="idee" data-v="${i}" aria-pressed="false">${esc(x.t)}</button>`:'').join('')}</div></div>`).join('')||'<p>Ihr habt schon alles auf der Liste.</p>'}`,'<button class="kn haupt">Fertig</button>',(a,f,b,d)=>{
+    if(a==='ok')return d.close();
+    if(a!=='idee')return;const x=I[b.dataset.v],id=rid+'-'+x.s,an=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',an);
+    if(an)tu({c:'pack',id,neu:1,set:{r:rid,t:x.t,g:x.g,o:900,v:1,eigen:1,nein:null,...(x.je?{je:1}:{})}},merken(r,x.s,{t:x.t,g:x.g,...(x.je?{je:1}:{})},null));
+    else tu({c:'pack',id,del:1},merken(r,x.s,null,null));
+  });
+}
 function packDazu(text){
   const r=D.reise[rOffen];if(!r)return;const t=text[0].toUpperCase()+text.slice(1),s=slug(t),id=rOffen+'-'+s,x=D.pack[id],P=packF&&packF!=='alle'?packF:'';
   if(x&&!x.nein&&(!P||!x.je||!x.p||x.p.includes(P)))return toast(x.t+' steht schon auf der Liste');
@@ -443,7 +467,7 @@ function packEdit(id){
   });
   const f=$('#dlg form'),lage=()=>{$('[data-y=je]',f).hidden=!f.elements.je.checked};f.addEventListener('change',lage);lage();
 }
-const reiseKlicks={
+const reiseKlicks={ideen:()=>ideenForm(),
   reise:b=>{sicht='reise';rOffen=b.id;packF='';packAus=false;zeig();scrollTo(0,0)},
   reiseNeu:()=>reiseForm(),reiseEdit:b=>reiseForm(b.id),reiseNochmal:b=>{const x=D.reise[b.id];reiseForm(null,{k:rK(x),z:rTage(x)||'std',an:x.an,kind:x.kind,koch:x.koch,p:x.p,ort:x.ort})},
   packF:b=>{packF=packF===b.k?'':b.k;zeig()},packEdit:b=>packEdit(b.id),packZurueck:b=>tu({c:'pack',id:b.id,set:{nein:null}}),
