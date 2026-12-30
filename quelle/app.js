@@ -285,7 +285,7 @@ S.eink=()=>{
   const E=Object.entries(D.eink),offen=E.filter(([,e])=>e.offen),zu=E.filter(([,e])=>!e.offen).sort((a,b)=>(b[1].am||'')<(a[1].am||'')?-1:1).slice(0,30);
   const g=ABT.map(([n])=>[n,offen.filter(([,e])=>(e.abt||'Sonstiges')===n).sort((a,b)=>a[1].t.localeCompare(b[1].t,'de'))]).filter(x=>x[1].length);
   return`<div class="schmal"><form class="neu" data-f="eink"><input id="einkNeu" autocomplete="off" enterkeyhint="done" placeholder="z. B. 2 l Milch, Semmeln" aria-label="Auf die Einkaufsliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
-  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}${e.menge?` <span class="leise">${esc(e.menge)}</span>`:''}</button><button class="rund leise" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)} bearbeiten" style="margin:-6px -8px -6px 0">${ic('punkte')}</button></div>`).join('')}</div></section>`).join('')}</div>`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">Die Liste ist leer. Schreib oben auf, was fehlt.</div></div>`}
+  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`).join('')}</div></section>`).join('')}</div>`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">Die Liste ist leer. Schreib oben auf, was fehlt.</div></div>`}
   ${zu.length?`<section><h2 style="margin-bottom:9px">Wieder auf die Liste</h2><div class="wahl">${zu.map(([id,e])=>`<button data-a="wieder" data-id="${id}">${esc(e.t)}</button>`).join('')}</div></section>`:''}`;
 };
 S.essen=()=>{
@@ -721,7 +721,14 @@ function aufgForm(id,vor){
     if(x?.target?.name==='d'&&t&&gewaehlt(f,'wt').length<2)$$('[data-w=wt] button',f).forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===wtag(t)))};
   f.addEventListener('change',lage);lage();if(!e.t&&!TAFEL)f.elements.t.focus();
 }
-/* Einkauf */
+/* Einkauf. Mengen: Kürzel, Mehrzahl, Schritt für Plus und Minus, andere Schreibweisen */
+const EINH=[['Stk.','Stk.',1,'stk stück x st'],['kg','kg',.5,''],['dag','dag',5,'dkg'],['g','g',50,''],['l','l',.5,'liter'],['ml','ml',100,''],['Packung','Packungen',1,'pkg pkg. packungen'],['Dose','Dosen',1,'dosen'],['Flasche','Flaschen',1,'flaschen'],['Becher','Becher',1,''],['Glas','Gläser',1,'gläser'],['Bund','Bund',1,''],['Sackerl','Sackerl',1,'']];
+const einh=u=>{u=u.trim().toLowerCase();return!u?EINH[0]:EINH.find(e=>e[0].toLowerCase()===u||e[3].split(' ').includes(u))};
+/* „1,5 kg“ zerlegen; Freies wie „2 l + 1 Dose“ bleibt, wie es ist */
+const mTeile=t=>{const m=String(t||'').trim().match(/^(\d+(?:[.,]\d+)?|\d+\/[1-9]\d*)\s*([a-zäöüß]*\.?)$/i);if(!m)return null;const[a,b]=m[1].split('/');return{n:b?a/b:+a.replace(',','.'),u:m[2],e:einh(m[2])}};
+const mBau=(n,e,u)=>(Math.round(n*100)/100+'').replace('.',',')+' '+(e?e[n>1?1:0]:u);
+const mText=t=>{const m=mTeile(t);return m?mBau(m.n,m.e,m.u):t};
+const mPlus=(a,b)=>{const x=mTeile(a),y=mTeile(b);return x&&y&&(x.e?x.e===y.e:x.u.toLowerCase()===y.u.toLowerCase())?mBau(x.n+y.n,x.e,x.u):a+' + '+b};
 function einkaufen(text){
   const ops=[],akt={};let n=0;
   for(let t of text.split(/\n|,(?!\d)/)){
@@ -729,16 +736,23 @@ function einkaufen(text){
     const m=t.match(/^(\d+(?:[.,/]\d+)?\s*(?:kg|dag|dkg|g|l|ml|cl|x|stk\.?|stück|pkg\.?|packung(?:en)?|packerl|dosen?|flaschen?|becher|bund|el|tl|zehen?|glas|gläser|sackerl)?)\s+(\D.*)$/i),menge=m?m[1]:'',name=(m?m[2]:t).slice(0,80),k=name.toLowerCase();
     if(akt[k])continue;akt[k]=1;n++;
     const da=Object.entries(D.eink).find(([,e])=>e.t.toLowerCase()===k),am=new Date().toISOString();
-    if(da){const alt=da[1].offen?da[1].menge:'';ops.push({c:'eink',id:da[0],set:{offen:1,am,menge:alt&&menge&&alt!==menge?alt+' + '+menge:menge||alt||null}})}
+    if(da){const alt=da[1].offen?da[1].menge:'';ops.push({c:'eink',id:da[0],set:{offen:1,am,menge:alt&&menge?mPlus(alt,menge):menge||alt||null}})}
     else ops.push({c:'eink',id:neuId('i')+n,neu:1,set:{t:name[0].toUpperCase()+name.slice(1),abt:abtVon(name),offen:1,am,...(menge?{menge}:{})}});
   }
   tu(ops);return n;
 }
 function einkEdit(id){
   const e=D.eink[id];if(!e)return;
-  fenster(e.t,`<div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Menge</span><input class="feld" name="menge" maxlength="40" value="${esc(e.menge)}"></label></div><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label>`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
+  const zeigE=f=>{const v=f.elements.menge.value.trim(),m=v&&mTeile(v);$$('[data-d=einheit]',f).forEach(x=>x.setAttribute('aria-pressed',!!m&&m.e===EINH[x.dataset.v]));$('[data-d=minus]',f).disabled=!m;$('[data-d=plus]',f).disabled=!!v&&!m};
+  const d=fenster(e.t,`<div class="f"><span>Menge</span><div class="stufe"><button type="button" class="kn" data-d="minus" aria-label="Weniger">−</button><input class="feld" name="menge" maxlength="40" autocomplete="off" aria-label="Menge" placeholder="keine" value="${esc(e.menge?mText(e.menge):'')}"><button type="button" class="kn" data-d="plus" aria-label="Mehr">+</button></div><div class="wahl neutral">${EINH.map((x,i)=>`<button type="button" data-d="einheit" data-v="${i}" aria-pressed="false">${x[0]==='Stk.'?'Stück':x[0]}</button>`).join('')}</div></div><div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label></div>`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
+    const i=f.elements.menge,m=mTeile(i.value);
+    if(a==='plus'||a==='minus'){
+      if(!m){if(a==='plus'&&!i.value.trim())i.value=mBau(1,EINH[0]);return zeigE(f)}
+      const st=m.e?.[2]||1,n=a==='plus'?(Math.floor(m.n/st+1e-9)+1)*st:(Math.ceil(m.n/st-1e-9)-1)*st;i.value=n>0?mBau(n,m.e,m.u):'';return zeigE(f)}
+    if(a==='einheit'){const x=EINH[b.dataset.v],alt=m?.e,gr=y=>y[2]>=5;i.value=mBau(m&&!!alt&&gr(alt)===gr(x)?m.n:m&&!gr(x)&&!(alt&&gr(alt))?m.n:gr(x)?({dag:10,g:250,ml:250})[x[0]]:1,x);return zeigE(f)}
     if(a==='weg'){d.close();loeschen('eink',id,e.t+' gelöscht')}
-    if(a==='ok'){const t=f.elements.t.value.trim();if(!t)return;d.close();tu({c:'eink',id,set:setzen(e,{t,menge:f.elements.menge.value.trim(),abt:f.elements.abt.value})})}});
+    if(a==='ok'){const t=f.elements.t.value.trim();if(!t)return;d.close();tu({c:'eink',id,set:setzen(e,{t,menge:mText(i.value.trim()),abt:f.elements.abt.value})})}});
+  const f=$('form',d);f.elements.menge.oninput=()=>zeigE(f);zeigE(f);
 }
 /* Essen */
 function essenForm(s,k){

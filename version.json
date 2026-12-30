@@ -1,9 +1,8 @@
 {
- "version": "1.8",
- "sha256": "8e41087d7bfef89f8b9256285394832b6aba622929634a06391f5ce24c672d5f",
+ "version": "1.9",
+ "sha256": "89c210686b40d6e851872f38111cd009d12f60805a3fd786b6a27cda19030d42",
  "neu": [
-  "Neuer Kalender: Wochenraster mit Uhrzeiten, am Handy eine Liste mit Farbpunkten",
-  "Termine für alle stehen nur noch einmal da",
-  "Oben auf einen Namen tippen zeigt nur diese Person"
+  "Einkauf: Menge in jeder Zeile, mit Plus, Minus und Einheiten zum Antippen",
+  "Gleiche Mengen werden zusammengezählt"
  ]
 }
