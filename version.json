@@ -1,7 +1,7 @@
 {
- "version": "2.1",
- "sha256": "d84459cf4ffdde97b02d06937d990f7e0be705e3c51d0fed5a8fb152ac357a78",
+ "version": "2.2",
+ "sha256": "ef0b8647d51f3fc27fa220183bd8248b9bb8f6e99c37a7eabe36dc5c85c37c5a",
  "neu": [
-  "Google Kalender: Änderungen aus Google sind jetzt nach etwa zehn Sekunden da"
+  "Das Display bleibt an, solange die Einkaufsliste offen ist"
  ]
 }

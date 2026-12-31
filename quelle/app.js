@@ -251,6 +251,16 @@ function raster(s0){
   for(let h=h0;h<h1;h++)std+=`<div>${h}</div>`;
   return`<div class="raster" style="--n:${N}"><div class="rb">${kopf}${band}</div><div class="rs"><div class="rstd" aria-hidden="true">${std}</div>${tage}</div></div>`;
 }
+/* Solange die Einkaufsliste offen ist, bleibt das Display an. Der Browser gibt die Sperre selbst frei, wenn die App in den Hintergrund geht. */
+let wachS=null,wachL=0;
+async function wach(){
+  const soll=sicht==='eink'&&!!tok&&!document.hidden;
+  if(!soll){const w=wachS;wachS=null;w?.release().catch(()=>{});return}
+  if(wachS&&!wachS.released||wachL||!navigator.wakeLock)return;
+  wachL=1;try{wachS=await navigator.wakeLock.request('screen')}catch{}wachL=0;
+  if(sicht!=='eink'||document.hidden)wach();
+}
+document.addEventListener('visibilitychange',wach);document.addEventListener('click',()=>{if(sicht==='eink')wach()});
 const jetztLinie=()=>{const j=$('.jetzt');if(!j)return;const p=(min(jetzt())/60-j.dataset.h0)/j.dataset.n*100;j.hidden=p<0||p>100;j.style.top=p+'%'};
 const kalTitel=()=>kalArt==='monat'?MON[mnr(mAb)]+' '+mAb.slice(0,4):kalArt==='fahrt'?'Bringen und holen':tnr(ab)+'. '+(mnr(ab)!==mnr(plus(ab,6))?MON[mnr(ab)].slice(0,3)+'. ':'')+'bis '+tnr(plus(ab,6))+'. '+MON[mnr(plus(ab,6))];
 const kalWeg=()=>kalArt==='monat'?mAb.slice(0,7)!==heute().slice(0,7):kalArt==='planer'&&ab!==heute();
@@ -561,7 +571,7 @@ function zeig(){
   const nav=`<nav id="nav" aria-label="Bereiche">${NAV.map(([s,t,i])=>`<button data-a="geh" data-k="${s}" ${sicht===s?'aria-current="page"':''}>${ic(i)}<span>${t}</span>${zahl[s]?`<span class="zahl">${zahl[s]}</span>`:''}</button>`).join('')}</nav>`;
   k.innerHTML=`<h1>${sicht==='kal'&&!breit?kalTitel():sicht==='mehr'?'Einstellungen':NAV.find(n=>n[0]===sicht)[1]}</h1>${breit?nav:''}<span id="stand" role="status"></span>${sicht==='kal'&&!breit&&kalWeg()?'<button class="kn klein" data-a="blatt" data-n="0">Heute</button>':''}<button class="rund" data-a="geh" data-k="mehr" aria-label="Einstellungen">${ic('mehr')}</button>`;
   $('body>#nav')?.remove();if(!breit)document.body.insertAdjacentHTML('beforeend',nav);
-  m.innerHTML=S[sicht]();stand();jetztLinie();
+  m.innerHTML=S[sicht]();stand();jetztLinie();wach();
   if(fid){const e=document.getElementById(fid);if(e){if(val!==null&&!e.readOnly)e.value=val;e.focus({preventScroll:true});try{e.setSelectionRange(sel,sel)}catch{}}}
   if(scrollY!==y)scrollTo(0,y);
 }
