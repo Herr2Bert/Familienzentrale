@@ -405,6 +405,11 @@ function fz_ics_lesen(string $ics, string $von, string $bis): array {
             case 'STATUS': $e['weg'] = strtoupper($v) === 'CANCELLED'; break;
         }
     }
+    // Was die Familienzentrale selbst nach Google geschrieben hat, nicht noch einmal anzeigen
+    $alle = array_filter($alle, fn($e) => !preg_match('/^fa[0-9a-f]{32}@google\.com$/', $e['uid'] ?? ''));
+    return ['e' => fz_termine_bauen($alle, $von, $bis), 'n' => $name];
+}
+function fz_termine_bauen(array $alle, string $von, string $bis): array {
     $anders = [];
     foreach ($alle as $e) if (!empty($e['rid'])) $anders[$e['uid'] ?? ''][$e['rid']->getTimestamp()] = 1;
     $wien = new DateTimeZone('Europe/Vienna'); $aus = [];
@@ -417,7 +422,7 @@ function fz_ics_lesen(string $ics, string $von, string $bis): array {
         foreach (array_merge($st, $e['rd']) as $x) {
             $ts = $x->getTimestamp();
             if ($ts > $zu || $ts + $lang < $ab || isset($e['ex'][$ts]) || empty($e['rid']) && isset($anders[$uid][$ts])) continue;
-            $o = ['u' => substr(md5("$uid|$ts"), 0, 12), 't' => ($e['t'] ?? '') !== '' ? $e['t'] : 'Termin'];
+            $o = ['u' => substr(md5(($e['mu'] ?? $uid) . "|$ts"), 0, 12), 't' => ($e['t'] ?? '') !== '' ? $e['t'] : 'Termin'];
             if ($e['tag']) {
                 $o['d'] = $x->format('Y-m-d'); $l = $x->modify('+' . max(0, (int) round($lang / 86400) - 1) . ' days')->format('Y-m-d');
                 if ($l > $o['d']) $o['bis'] = $l;
@@ -428,26 +433,357 @@ function fz_ics_lesen(string $ics, string $von, string $bis): array {
                 $l = $y->modify('-1 second')->format('Y-m-d'); if ($lang && $l > $o['d']) $o['bis'] = $l;
             }
             if (!empty($e['ort'])) $o['ort'] = $e['ort'];
+            if (isset($e['g'])) {
+                $y = $e['rid'] ?? $x; $o['g'] = $e['g'] + (isset($e['g']['r']) ? ['o' => $e['tag'] && empty($e['rid']) || !empty($e['rid']) && $y->format('His e') === '000000 UTC' ? $y->format('Y-m-d') : $y->format('c')] : []);
+                if ($e['notiz'] !== '') $o['notiz'] = $e['notiz'];
+            }
             $aus[] = $o;
             if (count($aus) >= 4000) break 2;
         }
     }
-    return ['e' => $aus, 'n' => $name];
+    return $aus;
 }
 /* Alle verbundenen Kalender zusammenführen. Gemeinsame Termine erscheinen einmal, mit allen Personen. */
 function fz_google_termine(array $z, array $x): array {
     $aus = [];
     foreach ($z['google'] ?? [] as $id => $g) foreach ($x[$id]['e'] ?? [] as $e) {
-        $k = 'g-' . $e['u']; unset($e['u']);
-        if (!isset($aus[$k])) $aus[$k] = $e + ['p' => []];
+        $k = 'g-' . $e['u']; unset($e['u']); if (isset($e['g'])) $e['g']['k'] = $id;
+        if (!isset($aus[$k])) $aus[$k] = $e + ['p' => []]; elseif (isset($e['g']) && !isset($aus[$k]['g'])) $aus[$k] = $e + $aus[$k];
         if ($g['p'] !== '' && !in_array($g['p'], $aus[$k]['p'], true)) $aus[$k]['p'][] = $g['p'];
     }
     return $aus;
 }
 function fz_google_liste(array $z, array $x): array {
     $l = [];
-    foreach ($z['google'] ?? [] as $id => $g) $l[] = ['id' => $id, 'p' => $g['p'], 'n' => $x[$id]['n'] ?? '', 'anz' => count($x[$id]['e'] ?? []), 'am' => $x[$id]['am'] ?? 0, 'fehler' => $x[$id]['fehler'] ?? ''];
+    foreach ($z['google'] ?? [] as $id => $g) $l[] = ['id' => $id, 'p' => $g['p'], 'n' => $x[$id]['n'] ?? '', 'anz' => count($x[$id]['e'] ?? []), 'am' => $x[$id]['am'] ?? 0, 'fehler' => $x[$id]['fehler'] ?? ''] + (isset($g['c']) ? ['w' => 1, 'eigen' => $x[$id]['eigen'] ?? 0] : ['c' => rawurldecode(explode('/', $g['a'])[0])]);
     return $l;
+}
+
+/* ---------- Google Kalender lesen und schreiben (Dienstkonto) ----------
+   Eigene Termine werden in die Kalender der betroffenen Personen gespiegelt. „gsync“ merkt sich je Kalender,
+   welcher Termin welcher Eintrag in Google ist (i), was zuletzt gesendet wurde (h) und wie Google es gespeichert hat (s).
+   Weicht Google von s ab, hat dort jemand etwas geändert: Das wird übernommen. Ändert sich h, wird gesendet. */
+const FZ_GTOKEN = 'https://oauth2.googleapis.com/token';
+const FZ_GAPI = 'https://www.googleapis.com/calendar/v3/calendars/';
+class FzGoogle extends RuntimeException { }
+function fz_http(string $art, string $u, array $kopf, ?string $text): array {
+    if (!function_exists('curl_init')) throw new FzGoogle('Auf diesem Server fehlt cURL.', 500);
+    $c = curl_init($u);
+    curl_setopt_array($c, [CURLOPT_CUSTOMREQUEST => $art, CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 20, CURLOPT_ENCODING => '', CURLOPT_HTTPHEADER => $kopf, CURLOPT_USERAGENT => 'Familienzentrale']);
+    if ($text !== null) curl_setopt($c, CURLOPT_POSTFIELDS, $text);
+    $t = curl_exec($c);
+    return [(int) curl_getinfo($c, CURLINFO_RESPONSE_CODE), is_string($t) ? $t : ''];
+}
+function fz_gtoken(array $k, bool $neu = false): string {
+    $t = fz_lesen('gtoken');
+    if (!$neu && $t && ($t['mail'] ?? '') === $k['mail'] && $t['bis'] > time() + 60) return $t['t'];
+    $b = fn($s) => rtrim(strtr(base64_encode($s), '+/', '-_'), '=');
+    $x = $b((string) json_encode(['alg' => 'RS256', 'typ' => 'JWT', 'kid' => $k['kid']])) . '.' . $b((string) json_encode(['iss' => $k['mail'], 'scope' => 'https://www.googleapis.com/auth/calendar.events', 'aud' => 'https://oauth2.googleapis.com/token', 'iat' => time() - 10, 'exp' => time() + 3500], JSON_UNESCAPED_SLASHES));
+    if (!function_exists('openssl_sign') || !@openssl_sign($x, $u, $k['key'], OPENSSL_ALGO_SHA256)) throw new FzGoogle('Der Schlüssel lässt sich nicht verwenden.', 400);
+    [$c, $a] = fz_http('POST', FZ_GTOKEN, ['Content-Type: application/x-www-form-urlencoded'], http_build_query(['grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => $x . '.' . $b($u)]));
+    $j = json_decode($a, true);
+    if ($c !== 200 || empty($j['access_token'])) throw new FzGoogle($c >= 400 && $c < 500 ? 'Google nimmt den Schlüssel nicht an. Vielleicht wurde er gelöscht.' : 'Google ist gerade nicht erreichbar.', $c >= 400 && $c < 500 ? 400 : 503);
+    fz_schreiben('gtoken', ['mail' => $k['mail'], 't' => $j['access_token'], 'bis' => time() + (int) ($j['expires_in'] ?? 3000)]);
+    return $j['access_token'];
+}
+function fz_gapi(array $k, string $art, string $pfad, ?array $in = null): array {
+    for ($i = 0; $i < 2; $i++) {
+        [$c, $a] = fz_http($art, FZ_GAPI . $pfad, ['Authorization: Bearer ' . fz_gtoken($k, $i > 0), 'Content-Type: application/json'], $in === null ? null : (string) json_encode($in, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+        if ($c !== 401) break;
+    }
+    $j = json_decode($a, true);
+    if ($c >= 200 && $c < 300) return is_array($j) ? $j : [];
+    $g = (string) ($j['error']['errors'][0]['reason'] ?? '');
+    if ($c === 403 && (strpos($a, 'accessNotConfigured') !== false || strpos($a, 'SERVICE_DISABLED') !== false)) throw new FzGoogle('Im Google-Projekt ist die „Google Calendar API“ noch nicht aktiviert.', 412);
+    if ($c === 429 || $c >= 500 || $c === 0 || $c === 403 && stripos($g, 'limit') !== false) throw new FzGoogle('Google ist gerade nicht erreichbar.', 503);
+    if ($c === 403) throw new FzGoogle('Google erlaubt das Schreiben nicht. Bitte bei der Freigabe „Änderungen an Terminen vornehmen“ wählen.', 403);
+    if ($c === 404 || $c === 410) throw new FzGoogle('Google findet diesen Kalender oder Termin nicht.', 404);
+    throw new FzGoogle($c === 409 ? 'Gibt es schon.' : 'Google hat das abgelehnt.', $c);
+}
+function fz_gliste(array $k, string $kal): array {
+    $aus = ['n' => '', 'rolle' => '', 'items' => []]; $s = '';
+    $q = http_build_query(['singleEvents' => 'false', 'showDeleted' => 'true', 'maxResults' => 2500, 'timeMin' => gmdate('Y-m-d\TH:i:s\Z', time() - 62 * 86400), 'timeMax' => gmdate('Y-m-d\TH:i:s\Z', time() + 400 * 86400),
+        'fields' => 'summary,accessRole,nextPageToken,items(id,iCalUID,status,summary,location,description,start,end,recurrence,recurringEventId,originalStartTime,eventType,organizer(self))']);
+    for ($i = 0; $i < 200; $i++) {
+        $a = fz_gapi($k, 'GET', rawurlencode($kal) . "/events?$q" . ($s !== '' ? '&pageToken=' . rawurlencode($s) : ''));
+        $aus['n'] = (string) ($a['summary'] ?? ''); $aus['rolle'] = (string) ($a['accessRole'] ?? '');
+        foreach ($a['items'] ?? [] as $x) if (isset($x['id'])) $aus['items'][$x['id']] = $x;
+        $s = (string) ($a['nextPageToken'] ?? '');
+        if ($s === '') return $aus;
+    }
+    throw new FzGoogle('Der Kalender hat zu viele Einträge.', 400);   // lieber gar nichts als nur einen Teil
+}
+function fz_gdarf(string $rolle): bool { return $rolle === 'owner' || strpos($rolle, 'writer') === 0; }
+function fz_gzeit(?array $x): ?DateTimeImmutable {
+    if (!empty($x['date'])) return new DateTimeImmutable($x['date'] . ' 00:00:00', new DateTimeZone('UTC'));
+    if (empty($x['dateTime'])) return null;
+    try { $z = new DateTimeZone($x['timeZone'] ?? 'Europe/Vienna'); } catch (Throwable $e) { $z = new DateTimeZone('Europe/Vienna'); }
+    return (new DateTimeImmutable($x['dateTime']))->setTimezone($z);
+}
+function fz_gnotiz(string $t): string {
+    if (preg_match('/<(br|p|b|i|u|a|ul|ol|li|span|div|html-blob)\b/i', $t)) $t = html_entity_decode(strip_tags(preg_replace(['#<br\s*/?>#i', '#</(p|li|div)>#i'], "\n", $t) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    return trim(str_replace("\r", '', $t));
+}
+/* So steht ein Eintrag in Google, in der Schreibweise der Familienzentrale */
+function fz_gnorm(array $x): array {
+    $s = fz_gzeit($x['start'] ?? null); $e = fz_gzeit($x['end'] ?? null) ?? $s; $rr = '';
+    foreach ($x['recurrence'] ?? [] as $r) if (strpos($r, 'RRULE:') === 0) $rr = substr($r, 6);
+    $n = ['t' => trim((string) ($x['summary'] ?? '')), 'ort' => trim((string) ($x['location'] ?? '')), 'notiz' => fz_gnotiz((string) ($x['description'] ?? '')), 'rr' => $rr, 'd' => '', 'von' => '', 'bis' => '', 'ende' => ''];
+    if (!$s) return $n;
+    if (!empty($x['start']['date'])) { $n['d'] = $s->format('Y-m-d'); $l = $e->modify('-1 day')->format('Y-m-d'); }
+    else {
+        $w = new DateTimeZone('Europe/Vienna'); $s = $s->setTimezone($w); $e = $e->setTimezone($w);
+        $n['d'] = $s->format('Y-m-d'); $n['von'] = $s->format('H:i'); $n['ende'] = $e > $s ? $e->format('H:i') : ''; $l = $e->modify('-1 second')->format('Y-m-d');
+    }
+    if ($l > $n['d']) $n['bis'] = $l;
+    return $n;
+}
+/* Einträge aus Google in die Form bringen, die auch der iCal-Leser liefert */
+function fz_gitem(array $x, bool $darf): array {
+    $s = fz_gzeit($x['start'] ?? null); $reihe = $x['recurringEventId'] ?? '';
+    $a = ['ex' => [], 'rd' => [], 'uid' => $reihe !== '' ? $reihe : $x['id'], 'mu' => $x['iCalUID'] ?? $x['id'], 's' => $s, 'tag' => !empty($x['start']['date']), 't' => mb_substr(trim((string) ($x['summary'] ?? '')), 0, 200), 'ort' => mb_substr(trim((string) ($x['location'] ?? '')), 0, 200), 'weg' => ($x['status'] ?? '') === 'cancelled'];
+    if ($e = fz_gzeit($x['end'] ?? null)) $a['e'] = $e;
+    if ($reihe !== '') $a['rid'] = fz_gzeit($x['originalStartTime'] ?? null);
+    foreach ($x['recurrence'] ?? [] as $r) if (preg_match('/^(RRULE|EXDATE|RDATE)((?:;[^:]*)?):(.*)$/s', $r, $m)) {
+        if ($m[1] === 'RRULE') $a['r'] = $m[3];
+        else foreach (explode(',', $m[3]) as $v) if ($v = fz_ics_zeit($v, $m[2])[0]) { if ($m[1] === 'EXDATE') $a['ex'][$v->getTimestamp()] = 1; else $a['rd'][] = $v; }
+    }
+    if ($darf && ($x['eventType'] ?? 'default') === 'default' && !empty($x['organizer']['self'])) {
+        $a['g'] = ['i' => $reihe !== '' ? $reihe : $x['id']] + ($reihe !== '' || isset($a['r']) ? ['r' => 1] : []);
+        $a['notiz'] = mb_substr(fz_gnotiz((string) ($x['description'] ?? '')), 0, 2000);
+    }
+    return $a;
+}
+const FZ_WT = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+/* Termin der Familienzentrale als Google-Eintrag. $x: Tage, die in Google schon eigene Ausnahmen sind */
+function fz_gkoerper(array $e, string $vor, array $pers, array $ferien, array $x): ?array {
+    $d = $e['d']; $w = $e['w'] ?? ''; $lang = !empty($e['bis']) ? max(0, fz_diff($d, $e['bis'])) : 0; $von = $e['von'] ?? ''; $rec = [];
+    if ($w !== '') {
+        $g = $e; unset($g['ex'], $g['ff']);
+        for ($i = 0, $s = $d; $i < 800 && !fz_beginnt($g, $s, []); $i++) $s = fz_tag($s, 1);
+        if ($i >= 800) return null;
+        $d = $s; $t = (int) substr($e['d'], 8, 2); $klemm = $t > 28 ? ';BYMONTHDAY=' . implode(',', range(28, $t)) . ';BYSETPOS=-1' : '';
+        $by = implode(',', array_map(fn($n) => FZ_WT[(int) $n % 7], !empty($e['wt']) ? $e['wt'] : [date('w', strtotime("$e[d] 12:00:00"))]));
+        $r = ['tag' => 'FREQ=DAILY', 'woche' => "FREQ=WEEKLY;BYDAY=$by", 'woche2' => "FREQ=WEEKLY;INTERVAL=2;WKST=MO;BYDAY=$by", 'monat' => 'FREQ=MONTHLY' . $klemm, 'jahr' => 'FREQ=YEARLY' . (substr($e['d'], 5) === '02-29' ? ';BYMONTH=2' . $klemm : '')][$w] ?? null;
+        if ($r === null) return null;
+        if (!empty($e['wbis'])) $r .= ';UNTIL=' . ($von === '' ? str_replace('-', '', $e['wbis']) : gmdate('Ymd\THis\Z', strtotime("$e[wbis] 23:59:59")));
+        $rec[] = "RRULE:$r";
+        if (!empty($e['ex']) || !empty($e['ff'])) {
+            $zu = min($e['wbis'] ?? '9999', ((int) date('Y') + 1) . '-12-31');
+            for ($i = 0, $s = $d; $i < 4000 && $s <= $zu; $i++, $s = fz_tag($s, 1)) if (empty($x[$s]) && fz_beginnt($g, $s, []) && !fz_beginnt($e, $s, $ferien))
+                $rec[] = 'EXDATE;' . ($von === '' ? 'VALUE=DATE:' : 'TZID=Europe/Vienna:') . str_replace('-', '', $s) . ($von === '' ? '' : 'T' . str_replace(':', '', $von) . '00');
+        }
+    }
+    $l = fz_tag($d, $lang);
+    if ($von === '') { $s = ['date' => $d, 'dateTime' => null, 'timeZone' => null]; $z = ['date' => fz_tag($l, 1), 'dateTime' => null, 'timeZone' => null]; }
+    else {
+        $b = ($e['ende'] ?? '') ?: '';
+        if ($b === '') { $t = strtotime("$l $von:00") + 3600; $l = date('Y-m-d', $t); $b = date('H:i', $t); } elseif ($b <= $von && $l === $d || $b === '00:00') $l = fz_tag($l, 1);
+        $s = ['date' => null, 'dateTime' => date('c', strtotime("$d $von:00")), 'timeZone' => 'Europe/Vienna']; $z = ['date' => null, 'dateTime' => date('c', strtotime("$l $b:00")), 'timeZone' => 'Europe/Vienna'];
+    }
+    return ['summary' => $vor . ($e['t'] ?? 'Termin'), 'location' => (string) ($e['ort'] ?? ''), 'description' => trim(fz_gfahrt($e, $pers) . ($e['notiz'] ?? '')), 'start' => $s, 'end' => $z, 'recurrence' => $rec];
+}
+function fz_gfahrt(array $e, array $pers): string {
+    if (empty($e['fahrt'])) return '';
+    $f = ($e['w'] ?? '') === '' ? ($e['f'][$e['d']] ?? []) : []; $n = fn($k) => ($p = $f[$k] ?? $e[$k] ?? '') !== '' ? ($pers[$p]['n'] ?? $p) : 'offen';
+    return 'Bringt: ' . $n('b') . "\nHolt: " . $n('h') . "\n";
+}
+/* Wiederholung aus Google übersetzen; null, wenn die Familienzentrale sie nicht abbilden kann */
+function fz_grr(string $rr, array $n): ?array {
+    if ($rr === '') return ['w' => null, 'wt' => null, 'wbis' => null, 'ff' => null];
+    $r = []; foreach (explode(';', strtoupper($rr)) as $x) { $x = explode('=', $x, 2); $r[$x[0]] = $x[1] ?? ''; }
+    $f = $r['FREQ'] ?? ''; $iv = (int) ($r['INTERVAL'] ?? 1); $tg = (int) substr($n['d'], 8, 2); $aus = ['w' => null, 'wt' => null, 'wbis' => null];
+    if (array_diff(array_keys($r), ['FREQ', 'INTERVAL', 'WKST', 'BYDAY', 'BYMONTHDAY', 'BYMONTH', 'BYSETPOS', 'UNTIL', 'COUNT'])) return null;
+    $klemm = $tg > 28 ? ($r['BYMONTHDAY'] ?? '') === implode(',', range(28, $tg)) && ($r['BYSETPOS'] ?? '') === '-1' : (!isset($r['BYSETPOS']) && ($r['BYMONTHDAY'] ?? "$tg") === "$tg");
+    if ($f === 'DAILY' && $iv === 1 && !isset($r['BYDAY']) && !isset($r['BYMONTHDAY']) && !isset($r['BYMONTH'])) $aus['w'] = 'tag';
+    elseif ($f === 'WEEKLY' && ($iv === 1 || $iv === 2) && !isset($r['BYMONTH'])) {
+        $wt = [];
+        foreach (isset($r['BYDAY']) ? explode(',', $r['BYDAY']) : [FZ_WT[(int) date('w', strtotime("$n[d] 12:00:00"))]] as $t) { $i = array_search($t, FZ_WT, true); if ($i === false) return null; $wt[] = $i; }
+        if ($iv === 2 && ($r['WKST'] ?? 'MO') !== 'MO' && in_array(0, $wt, true)) return null;
+        sort($wt); $aus['w'] = $iv === 2 ? 'woche2' : 'woche'; $aus['wt'] = $wt;
+    } elseif ($f === 'MONTHLY' && $iv === 1 && !isset($r['BYDAY']) && !isset($r['BYMONTH']) && $klemm) $aus['w'] = 'monat';
+    elseif ($f === 'YEARLY' && $iv === 1 && !isset($r['BYDAY']) && (int) ($r['BYMONTH'] ?? substr($n['d'], 5, 2)) === (int) substr($n['d'], 5, 2) && ($klemm || !isset($r['BYMONTHDAY']) && substr($n['d'], 5) !== '02-29')) $aus['w'] = 'jahr';
+    else return null;
+    $w = new DateTimeZone('Europe/Vienna');
+    if (!empty($r['COUNT'])) { $l = fz_serie(new DateTimeImmutable("$n[d] " . ($n['von'] ?: '00:00'), $w), $rr, 0, time() + 3650 * 86400); $aus['wbis'] = $l ? end($l)->format('Y-m-d') : $n['d']; }
+    if (!empty($r['UNTIL'])) {
+        if (strlen($r['UNTIL']) === 8) $u = DateTimeImmutable::createFromFormat('!Ymd', $r['UNTIL'], $w); else { $u = fz_ics_zeit($r['UNTIL'], '')[0]; $u = $u ? $u->setTimezone($w) : null; if ($u && $n['von'] !== '' && $u->format('H:i') < $n['von']) $u = $u->modify('-1 day'); }
+        if (!$u) return null;
+        $aus['wbis'] = max($n['d'], $u->format('Y-m-d'));
+    }
+    return $aus;
+}
+/* In welche Kalender gehört ein Termin? Wer keinen eigenen hat, landet mit Namen im Kalender für alle */
+function fz_gziele(array $e, array $kal, array $pers): array {
+    $da = array_keys(array_filter($pers, fn($x) => empty($x['weg']))); $p = array_values(array_filter($e['p'] ?? [], fn($x) => isset($pers[$x])));
+    $je = []; $alle = null; foreach ($kal as $k => $g) if ($g['p'] === '') $alle = $alle ?? $k; else $je[$g['p']] = $je[$g['p']] ?? $k;
+    if (!$p || count($da) > 1 && !array_diff($da, $p)) return $alle !== null ? [$alle => ''] : array_fill_keys(array_values($je), '');
+    $z = []; $ohne = false;
+    foreach ($p as $x) if (isset($je[$x])) $z[$je[$x]] = ''; else $ohne = true;
+    if ($ohne && $alle !== null) $z[$alle] = implode(', ', array_map(fn($x) => $pers[$x]['n'] ?? $x, $p)) . ': ';
+    return $z;
+}
+function fz_gid(string $k, string $kal, string $id): string { return 'fa' . md5("$k|$kal|$id"); }
+/* Unterschiede aus Google in den Termin übernehmen */
+function fz_gueber(array $e, array $s, array $n, string $vor): ?array {
+    $set = []; $leer = fn($v) => $v === '' ? null : $v;
+    if ($n['t'] !== $s['t'] && $n['t'] !== '') $set['t'] = $vor !== '' && strpos($n['t'], $vor) === 0 && $n['t'] !== $vor ? substr($n['t'], strlen($vor)) : $n['t'];
+    if ($n['ort'] !== $s['ort']) $set['ort'] = $leer($n['ort']);
+    if ($n['notiz'] !== $s['notiz']) $set['notiz'] = $leer(trim(preg_replace('/^Bringt: [^\n]*(\nHolt: [^\n]*)?\n?/u', '', $n['notiz']) ?? ''));
+    if ([$n['d'], $n['von'], $n['bis'], $n['ende']] !== [$s['d'], $s['von'], $s['bis'], $s['ende']]) $set += ['d' => $n['d'], 'von' => $leer($n['von']), 'bis' => $leer($n['bis']), 'ende' => $leer($n['ende'])];
+    if ($n['rr'] !== $s['rr'] || isset($set['d']) && $n['rr'] !== '' && $n['d'] !== $s['d']) { $r = fz_grr($n['rr'], $n); if ($r === null) return null; $set += $r + ['d' => $n['d']]; }
+    return $set;
+}
+function fz_ghash(?array $b): string { return $b === null ? '' : md5((string) json_encode($b)); }
+
+/* Der eigentliche Abgleich. Rückgabe: geändert, noch Arbeit übrig, gerade belegt */
+function fz_gabgleich(array $z): array {
+    $r = ['d' => false, 'rest' => false, 'warte' => false]; $K = $z['gkonto'] ?? null;
+    $kal = array_filter($z['google'] ?? [], fn($g) => isset($g['c']));
+    if (!$K || !$kal) return $r;
+    $lauf = @fopen(FZ_ORDNER . '/gsperre.php', 'c');
+    if (!$lauf || !flock($lauf, LOCK_EX | LOCK_NB)) return ['warte' => true] + $r;
+    @set_time_limit(120); ignore_user_abort(true); $start = microtime(true);
+    $st = fz_lesen('gsync') ?? []; $L = []; $F = []; $fund = []; $fehlt = 0;
+    foreach ($kal as $k => $g) {
+        try {
+            $L[$k] = fz_gliste($K, $g['c']);
+            // Nicht in der Liste heißt nicht gelöscht: Es kann auch außerhalb des Zeitraums liegen
+            foreach ($st[$k]['m'] ?? [] as $t => $m) {
+                if (!empty($m['weg']) || !empty($m['alt'])) continue;
+                $x = $L[$k]['items'][$m['i']] ?? null;
+                if (!$x) { try { $x = fz_gapi($K, 'GET', rawurlencode($g['c']) . '/events/' . rawurlencode($m['i'])); if (($x['status'] ?? '') !== 'cancelled') $st[$k]['m'][$t]['alt'] = 1; } catch (FzGoogle $e) { if ($e->getCode() !== 404) throw $e; $x = ['status' => 'cancelled']; } }
+                $fund[$k][$t] = $x; if (($x['status'] ?? '') === 'cancelled') $fehlt++;
+            }
+        } catch (FzGoogle $e) { unset($L[$k], $fund[$k]); $F[$k] = $e->getCode() === 404 ? 'Der Kalender ist nicht mehr für die Familienzentrale freigegeben.' : $e->getMessage(); }
+    }
+    $sperre = fz_sperre(); $d = fz_lesen('familie');
+    if (!$d) { fclose($sperre); return $r; }
+    $z = fz_lesen('zugang') ?? $z; $kal = array_filter($z['google'] ?? [], fn($g) => isset($g['c'])); $L = array_intersect_key($L, $kal); $st = array_intersect_key($st, $kal);
+    $pers = $d['pers'] ?? []; $neu = false; $op = function (string $id, ?array $set, bool $an = false) use (&$d, &$neu) { $neu = fz_op($d, $set === null ? ['c' => 'term', 'id' => $id, 'del' => 1] : ['c' => 'term', 'id' => $id, 'set' => $set] + ($an ? ['neu' => 1] : [])) || $neu; };
+    $ferien = fn() => array_filter($d['term'] ?? [], fn($e) => ($e['art'] ?? '') === 'ferien');
+    $koerper = fn(array $e, string $vor, array $m) => fz_gkoerper($e, $vor, $pers, $ferien(), $m['x'] ?? []);
+    if ($fehlt > 20) { foreach ($fund as $k => $f) if (array_filter($f, fn($x) => ($x['status'] ?? '') === 'cancelled')) $F[$k] = "In Google fehlen auf einmal $fehlt Termine. Zur Sicherheit wurde hier nichts gelöscht."; }
+    // 1. Was wurde in Google geändert?
+    foreach ($L as $k => $l) {
+        $rueck = []; foreach ($st[$k]['m'] ?? [] as $t => $m) $rueck[$m['i']] = $t;
+        foreach ($fund[$k] ?? [] as $t => $x) {
+            $m = &$st[$k]['m'][$t]; $e = $d['term'][$t] ?? null;
+            if (($x['status'] ?? '') === 'cancelled') {
+                if (!$e) { unset($m, $st[$k]['m'][$t]); continue; }
+                if ($fehlt > 20) { unset($m); continue; }
+                $wo = 0; foreach ($st as $q) if (isset($q['m'][$t]) && empty($q['m'][$t]['weg'])) $wo++;
+                $p = $e['p'] ?? []; $ich = $kal[$k]['p'];
+                if ($wo > 1 || !empty($e['r'])) { $m['weg'] = 1; if ($ich !== '' && count($p) > 1 && in_array($ich, $p, true)) $op($t, ['p' => array_values(array_diff($p, [$ich]))]); }
+                else { $op($t, null); unset($m, $st[$k]['m'][$t]); continue; }
+                unset($m); continue;
+            }
+            if (!$e) { unset($m); continue; }
+            $n = fz_gnorm($x);
+            if ($n !== $m['s']) {
+                if (!empty($e['r'])) { $m['h'] = ''; $m['s'] = $n; unset($m); continue; }
+                $offen = fz_ghash($koerper($e, $m['v'], $m)) !== $m['h'];
+                $set = fz_gueber($e, $m['s'], $n, $m['v']);
+                if ($set === null) { foreach ($st as $kk => $_) if ($kk === $k) unset($st[$kk]['m'][$t]); unset($m, $rueck[$x['id']]); $op($t, null); continue; }
+                if ($set) $op($t, $set);
+                $m['s'] = $n; if (!$offen) $m['h'] = fz_ghash($koerper($d['term'][$t], $m['v'], $m));
+            }
+            unset($m);
+        }
+        // Einzelne Tage einer Serie, die in Google gelöscht oder geändert wurden
+        foreach ($l['items'] as $x) {
+            $t = $rueck[$x['recurringEventId'] ?? ''] ?? null; $e = $t === null ? null : ($d['term'][$t] ?? null);
+            if (!$e || isset($rueck[$x['id']]) || !isset($st[$k]['m'][$t]) || empty($e['w'])) continue;
+            $o = fz_gzeit($x['originalStartTime'] ?? null); if (!$o) continue;
+            $o = (!empty($x['originalStartTime']['date']) ? $o : $o->setTimezone(new DateTimeZone('Europe/Vienna')))->format('Y-m-d');
+            if (!empty($st[$k]['m'][$t]['x'][$o])) continue;
+            if (($x['status'] ?? '') === 'cancelled') { if (empty($e['ex'][$o])) $op($t, ["ex.$o" => 1]); $st[$k]['m'][$t]['x'][$o] = 1; continue; }
+            $n = fz_gnorm($x); $s = $st[$k]['m'][$t]['s'];
+            if ([$n['t'], $n['ort'], $n['notiz'], $n['von'], $n['ende'], $n['d']] === [$s['t'], $s['ort'], $s['notiz'], $s['von'], $s['ende'], $o]) continue;
+            $v = $st[$k]['m'][$t]['v']; $id = 't' . substr(md5($x['id']), 0, 14); $f = $e['f'][$o] ?? [];
+            $set = ['t' => $e['t'] ?? 'Termin', 'd' => $n['d'], 'von' => $n['von'] ?: null, 'ende' => $n['ende'] ?: null, 'bis' => $n['bis'] ?: null, 'ort' => $e['ort'] ?? null, 'notiz' => $e['notiz'] ?? null, 'p' => $e['p'] ?? null, 'fahrt' => $e['fahrt'] ?? null, 'b' => $f['b'] ?? $e['b'] ?? null, 'h' => $f['h'] ?? $e['h'] ?? null];
+            $set = array_diff_key(fz_gueber($e, ['rr' => '', 'd' => $n['d'], 'von' => $n['von'], 'bis' => $n['bis'], 'ende' => $n['ende']] + $s, ['rr' => ''] + $n, $v) ?? [], ['w' => 1]) + $set;
+            $op($t, ["ex.$o" => 1]); $op($id, $set, true); $st[$k]['m'][$t]['x'][$o] = 1;
+            $m = ['i' => $x['id'], 'inst' => 1, 's' => $n, 'v' => $v]; $m['h'] = fz_ghash($koerper($d['term'][$id], $v, $m)); $st[$k]['m'][$id] = $m; $rueck[$x['id']] = $id;
+        }
+    }
+    if ($neu) { $d['rev'] = max($d['rev'] + 1, (int) (microtime(true) * 1000)); fz_schreiben('familie', $d); $r['d'] = true; }
+    fz_schreiben('gsync', $st); fclose($sperre);
+    // 2. Was ist hier neu oder anders?
+    $heute = date('Y-m-d'); $fe = $ferien(); $tun = []; $soll = [];
+    foreach ($d['term'] ?? [] as $t => $e) {
+        if (($e['art'] ?? '') !== '' || empty($e['d'])) continue;
+        foreach (fz_gziele($e, $kal, $pers) as $k => $vor) {
+            if (!isset($L[$k])) continue;
+            $soll[$k][$t] = 1; $m = $st[$k]['m'][$t] ?? null;
+            if (!empty($m['weg'])) continue;
+            if (!$m && (($e['w'] ?? '') === '' ? max($e['d'], $e['bis'] ?? '') < $heute : ($e['wbis'] ?? '9999') < $heute)) continue;
+            $b = fz_gkoerper($e, $vor, $pers, $fe, $m['x'] ?? []); $h = fz_ghash($b);
+            if ($b === null || ($m['h'] ?? null) === $h || ($st[$k]['f'][$t] ?? '') === $h) continue;
+            if ($m && !empty($m['inst']) && $b['recurrence']) { $tun[] = [$k, $t, 'weg', null, '', '']; $m = null; }
+            $tun[] = [$k, $t, $m ? 'aendern' : 'neu', $b, $h, $vor];
+        }
+    }
+    foreach ($L as $k => $_) foreach ($st[$k]['m'] ?? [] as $t => $m) if (!isset($soll[$k][$t])) { if (!empty($m['weg'])) unset($st[$k]['m'][$t]); else $tun[] = [$k, $t, 'weg', null, '', '']; }
+    $tot = [];
+    foreach ($tun as $nr => [$k, $t, $was, $b, $h, $vor]) {
+        if ($nr >= 60 || microtime(true) - $start > 40) { $r['rest'] = true; break; }
+        if (isset($F[$k])) continue;
+        $c = rawurlencode($kal[$k]['c']) . '/events'; $m = $st[$k]['m'][$t] ?? null;
+        $ohne = fn($b) => ['start' => array_filter($b['start']), 'end' => array_filter($b['end'])] + array_filter($b);
+        try {
+            if ($was === 'weg') { try { fz_gapi($K, 'DELETE', "$c/" . rawurlencode($m['i'])); } catch (FzGoogle $e) { if ($e->getCode() !== 404) throw $e; } $tot[$k][$m['i']] = 1; unset($st[$k]['m'][$t]); continue; }
+            if ($was === 'neu') {
+                $i = fz_gid($k, $kal[$k]['c'], $t);
+                try { $a = fz_gapi($K, 'POST', $c, ['id' => $i] + $ohne($b)); }
+                catch (FzGoogle $e) { if ($e->getCode() !== 409) throw $e; $a = fz_gapi($K, 'PATCH', "$c/$i", ['status' => 'confirmed'] + $b); }
+                $m = ['i' => $i];
+            } else { if (!empty($m['inst'])) unset($b['recurrence']); $a = fz_gapi($K, 'PATCH', "$c/" . rawurlencode($m['i']), $b); unset($m['alt']); }
+            $m['h'] = $h; $m['v'] = $vor; $m['s'] = fz_gnorm($a); $st[$k]['m'][$t] = $m; unset($st[$k]['f'][$t]);
+            $L[$k]['items'][$m['i']] = $a + ['id' => $m['i']];
+        } catch (FzGoogle $e) {
+            if (in_array($e->getCode(), [503, 412, 403], true)) { $F[$k] = $e->getMessage(); $r['rest'] = false; }
+            elseif ($e->getCode() === 404) unset($st[$k]['m'][$t]);
+            else { $st[$k]['f'][$t] = $h; $F[$k] = 'Ein Termin ließ sich nicht übertragen: ' . ($d['term'][$t]['t'] ?? ''); }
+        }
+    }
+    // 3. Alles andere aus Google anzeigen
+    $fertig = [];
+    foreach ($L as $k => $l) {
+        $eigen = $tot[$k] ?? []; foreach ($st[$k]['m'] ?? [] as $t => $m) $eigen[$m['i']] = 1;
+        foreach ($d['term'] ?? [] as $t => $e) $eigen[fz_gid($k, $kal[$k]['c'], $t)] = 1;
+        $X = []; foreach ($l['items'] as $x) if (!isset($eigen[$x['id']]) && !isset($eigen[$x['recurringEventId'] ?? '']) && ($x['eventType'] ?? '') !== 'workingLocation') $X[] = fz_gitem($x, fz_gdarf($l['rolle']));
+        $fertig[$k] = ['e' => fz_termine_bauen($X, fz_tag($heute, -62), fz_tag($heute, 400)), 'n' => $l['n'], 'eigen' => count($st[$k]['m'] ?? []), 'am' => time(), 'versuch' => time()] + (isset($F[$k]) ? ['fehler' => $F[$k]] : []);
+    }
+    $sperre = fz_sperre(); $z = fz_lesen('zugang') ?? []; $x = fz_lesen('google') ?? [];
+    foreach ($kal as $k => $_) $x[$k] = $fertig[$k] ?? ['fehler' => $F[$k] ?? '', 'versuch' => time()] + ($x[$k] ?? []);
+    fz_schreiben('google', array_intersect_key($x, $z['google'] ?? [])); fz_schreiben('gsync', array_intersect_key($st, $z['google'] ?? []));
+    fclose($sperre); fclose($lauf);
+    return $r;
+}
+/* Einen Termin, der in Google entstanden ist, dort ändern oder löschen */
+function fz_gtermin(array $z, array $in): void {
+    $g = $z['google'][(string) ($in['k'] ?? '')] ?? null; $K = $z['gkonto'] ?? null; $i = (string) ($in['i'] ?? ''); $o = (string) ($in['o'] ?? '');
+    if (!$K || !isset($g['c']) || !preg_match('/^[A-Za-z0-9_@.-]{4,1100}$/', $i)) fz_fehler(400, 'Diesen Termin kann die Familienzentrale nicht ändern.');
+    $c = rawurlencode($g['c']) . '/events/';
+    try {
+        if ($o !== '') {
+            $a = fz_gapi($K, 'GET', $c . rawurlencode($i) . '/instances?originalStart=' . rawurlencode($o));
+            $i = (string) ($a['items'][0]['id'] ?? ''); if ($i === '') fz_fehler(404, 'Diesen Tag gibt es in Google nicht mehr.');
+        }
+        if (($in['was'] ?? '') === 'weg') { try { fz_gapi($K, 'DELETE', $c . rawurlencode($i)); } catch (FzGoogle $e) { if ($e->getCode() !== 404) throw $e; } return; }
+        $s = is_array($in['set'] ?? null) ? array_map(fn($v) => is_string($v) ? mb_substr($v, 0, 4000) : '', $in['set']) : []; $b = [];
+        foreach (['t' => 'summary', 'ort' => 'location', 'notiz' => 'description'] as $x => $y) if (isset($s[$x])) $b[$y] = $s[$x];
+        if (isset($s['d']) || isset($s['von'])) {
+            $alt = fz_gapi($K, 'GET', $c . rawurlencode($i)); $n = fz_gnorm($alt); $reihe = !empty($alt['recurrence']);
+            $d = $reihe ? $n['d'] : ($s['d'] ?? $n['d']); $l = $reihe && $n['bis'] ? $n['bis'] : ($reihe ? '' : ($s['bis'] ?? ''));
+            foreach ([$d, $l] as $x) if ($x !== '' && (!preg_match('/^\d{4}-\d\d-\d\d$/', $x) || !strtotime($x))) fz_fehler(400, 'Das Datum stimmt nicht.');
+            foreach (['von', 'ende'] as $x) if (($s[$x] ?? '') !== '' && !preg_match('/^\d\d:\d\d$/', $s[$x])) fz_fehler(400, 'Die Uhrzeit stimmt nicht.');
+            if ($reihe && (($s['von'] ?? '') === '') !== ($n['von'] === '')) fz_fehler(400, 'Eine ganze Serie zwischen ganztägig und Uhrzeit umstellen geht nur in Google.');
+            $k = fz_gkoerper(array_filter(['d' => $d, 'bis' => $l, 'von' => $s['von'] ?? '', 'ende' => $s['ende'] ?? '']), '', [], [], []); $b += ['start' => $k['start'], 'end' => $k['end']];
+        }
+        if ($b) fz_gapi($K, 'PATCH', $c . rawurlencode($i), $b);
+    } catch (FzGoogle $e) { fz_fehler($e->getCode() === 404 ? 404 : 502, $e->getCode() === 404 ? 'Diesen Termin gibt es in Google nicht mehr.' : $e->getMessage()); }
 }
 
 /* ---------- Anfragen ---------- */
@@ -512,9 +848,13 @@ if (isset($_GET['api'])) {
         $a = ['rev' => $d['rev'], 'v' => FZ_VERSION] + (isset($d['reise']) ? [] : ['erst' => 1]);
         fz_antwort(($in['rev'] ?? 0) === $d['rev'] ? $a : $a + ['d' => $d]);
     }
+    if ($was === 'gtermin') {
+        fclose($sperre); fz_gtermin($z, $in);
+        $was = 'extern'; $in['jetzt'] = 1; $sperre = fz_sperre();
+    }
     if ($was === 'extern') {
         $x = fz_lesen('google') ?? []; $holen = [];
-        foreach ($z['google'] ?? [] as $id => $g) if (($x[$id]['versuch'] ?? 0) < time() - 600) { $holen[$id] = $g['a']; $x[$id]['versuch'] = time(); }
+        foreach ($z['google'] ?? [] as $id => $g) if (isset($g['a']) && ($x[$id]['versuch'] ?? 0) < time() - 600) { $holen[$id] = $g['a']; $x[$id]['versuch'] = time(); }
         if ($holen) {
             fz_schreiben('google', $x); fclose($sperre);   // während des Abrufs niemanden aufhalten
             $neu = array_map('fz_google_holen', $holen);
@@ -522,8 +862,14 @@ if (isset($_GET['api'])) {
             foreach ($neu as $id => $n) $x[$id] = isset($n['fehler']) ? ['fehler' => $n['fehler']] + ($x[$id] ?? []) : $n + ['am' => time(), 'versuch' => $x[$id]['versuch'] ?? time()];
             fz_schreiben('google', array_intersect_key($x, $z['google'] ?? []));
         }
+        $api = array_keys(array_filter($z['google'] ?? [], fn($g) => isset($g['c']))); $r = [];
+        if ($api && !empty($z['gkonto']) && (!empty($in['jetzt']) || min(array_map(fn($k) => $x[$k]['versuch'] ?? 0, $api)) < time() - 55)) {
+            fclose($sperre);
+            for ($i = 0; $i < (empty($in['jetzt']) ? 1 : 12); $i++) { $r = fz_gabgleich($z); if (!$r['warte']) break; usleep(700000); }
+            $sperre = fz_sperre(); $z = fz_lesen('zugang') ?? []; $x = fz_lesen('google') ?? [];
+        }
         $t = fz_google_termine($z, $x); $rev = md5((string) json_encode($t));
-        fz_antwort(['rev' => $rev] + (($in['rev'] ?? '') === $rev ? [] : ['e' => (object) $t]));
+        fz_antwort(['rev' => $rev] + ($api ? ['w' => 1] : []) + (!empty($r['d']) ? ['d' => 1] : []) + (!empty($r['rest']) || !empty($r['warte']) && !empty($in['jetzt']) ? ['warte' => 1] : []) + (($in['rev'] ?? '') === $rev ? [] : ['e' => (object) $t]));
     }
     if ($tafel) fz_fehler(403, 'Das geht nur auf einem angemeldeten Gerät, nicht über den Dashboard-Link.');
     if ($was === 'links' || $was === 'linkneu') {
@@ -569,10 +915,37 @@ if (isset($_GET['api'])) {
             unset($z['google'][(string) ($in['id'] ?? '')], $x[(string) ($in['id'] ?? '')]);
             fz_schreiben('zugang', $z); fz_schreiben('google', $x);
         }
+        if (($in['was'] ?? '') === 'konto') {
+            $j = json_decode((string) ($in['s'] ?? ''), true); $m = (string) ($j['client_email'] ?? ''); $key = (string) ($j['private_key'] ?? '');
+            if (($j['type'] ?? '') !== 'service_account' || !preg_match('/^[a-z0-9.-]+@[a-z0-9.-]+\.gserviceaccount\.com$/', $m)) fz_fehler(400, 'Das ist nicht die richtige Datei. Es ist die JSON-Datei, die Google beim Erstellen des Schlüssels für das Dienstkonto herunterlädt.');
+            if (!function_exists('openssl_pkey_get_private') || !@openssl_pkey_get_private($key)) fz_fehler(400, 'Der Schlüssel in der Datei ist beschädigt. Bitte lade die Datei unverändert hoch.');
+            $k = ['mail' => $m, 'key' => $key, 'kid' => mb_substr((string) ($j['private_key_id'] ?? ''), 0, 100)];
+            fclose($sperre);
+            try { fz_gtoken($k, true); } catch (FzGoogle $e) { fz_fehler(400, $e->getMessage()); }
+            $sperre = fz_sperre(); $z = fz_lesen('zugang') ?? []; $z['gkonto'] = $k; fz_schreiben('zugang', $z);
+        }
+        if (($in['was'] ?? '') === 'schreib') {
+            $c = trim((string) ($in['c'] ?? '')); $p = preg_replace('/[^a-z0-9-]/', '', (string) ($in['p'] ?? ''));
+            if (empty($z['gkonto'])) fz_fehler(400, 'Zuerst fehlt der Google-Schlüssel.');
+            if (!preg_match('/^[^\s\/?#@]+@[^\s\/?#@]+\.[a-z]+$/i', $c)) fz_fehler(400, 'Das ist keine Kalender-ID. Sie sieht aus wie eine E-Mail-Adresse.');
+            if ($c === $z['gkonto']['mail']) fz_fehler(400, 'Das ist die Adresse der Familienzentrale. Gebraucht wird die ID eures Kalenders.');
+            foreach ($z['google'] ?? [] as $g) if (strcasecmp($g['c'] ?? '', $c) === 0) fz_fehler(409, 'Dieser Kalender ist schon verbunden.');
+            if (count($z['google'] ?? []) >= 20) fz_fehler(400, 'Mehr als 20 Kalender gehen nicht.');
+            fclose($sperre);
+            try { $l = fz_gapi($z['gkonto'], 'GET', rawurlencode($c) . '/events?maxResults=1&fields=summary,accessRole'); }
+            catch (FzGoogle $e) { fz_fehler(400, $e->getCode() === 404 ? 'Google zeigt diesen Kalender noch nicht her. Bitte prüf die Kalender-ID und ob er für die Adresse der Familienzentrale freigegeben ist.' : $e->getMessage()); }
+            if (!fz_gdarf((string) ($l['accessRole'] ?? ''))) fz_fehler(400, 'Der Kalender ist nur zum Lesen freigegeben. Bitte in Google „Änderungen an Terminen vornehmen“ wählen.');
+            $sperre = fz_sperre(); $z = fz_lesen('zugang') ?? []; $x = fz_lesen('google') ?? [];
+            // Derselbe Kalender über die Leseadresse wird dadurch ersetzt
+            foreach ($z['google'] ?? [] as $id => $g) if (isset($g['a']) && strcasecmp(rawurldecode(explode('/', $g['a'])[0]), $c) === 0) unset($z['google'][$id], $x[$id]);
+            $id = 'k' . fz_zufall(4); $z['google'][$id] = ['p' => $p, 'c' => $c]; $x[$id] = ['n' => (string) ($l['summary'] ?? ''), 'e' => []];
+            fz_schreiben('zugang', $z); fz_schreiben('google', $x);
+        }
         if (($in['was'] ?? '') === 'neu') {
             $a = fz_google_adresse((string) ($in['a'] ?? '')); $p = preg_replace('/[^a-z0-9-]/', '', (string) ($in['p'] ?? ''));
             if ($a === '') fz_fehler(400, 'Das ist keine iCal-Adresse von Google Kalender. Sie beginnt mit https://calendar.google.com/calendar/ical/ und endet mit basic.ics.');
-            foreach ($z['google'] ?? [] as $g) if ($g['a'] === $a && $g['p'] === $p) fz_fehler(409, 'Dieser Kalender ist hier schon verbunden.');
+            foreach ($z['google'] ?? [] as $g) if (isset($g['c']) && $g['c'] === rawurldecode(explode('/', $a)[0])) fz_fehler(409, 'Dieser Kalender ist schon mit Lesen und Schreiben verbunden.');
+            foreach ($z['google'] ?? [] as $g) if (($g['a'] ?? '') === $a && $g['p'] === $p) fz_fehler(409, 'Dieser Kalender ist hier schon verbunden.');
             if (count($z['google'] ?? []) >= 20) fz_fehler(400, 'Mehr als 20 Kalender gehen nicht.');
             fclose($sperre); $n = fz_google_holen($a);
             if (isset($n['fehler'])) fz_fehler(400, $n['fehler']);
@@ -580,7 +953,7 @@ if (isset($_GET['api'])) {
             $z['google'][$id] = ['p' => $p, 'a' => $a]; $x[$id] = $n + ['am' => time(), 'versuch' => time()];
             fz_schreiben('zugang', $z); fz_schreiben('google', $x);
         }
-        fz_antwort(['liste' => fz_google_liste($z, $x)]);
+        fz_antwort(['liste' => fz_google_liste($z, $x), 'konto' => $z['gkonto']['mail'] ?? '']);
     }
     if ($was === 'ab') { unset($z['tokens'][$h]); fz_schreiben('zugang', $z); fz_antwort(['ok' => 1]); }
     if ($was === 'passwort') {

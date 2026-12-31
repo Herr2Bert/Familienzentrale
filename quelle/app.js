@@ -53,8 +53,8 @@ function tu(...ops){
   q.push(...JSON.parse(JSON.stringify(ops)));LS.s('q',q);bauen();zeig();sync();
 }
 const neuId=c=>c[0]+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-async function api(was,daten={}){
-  const st=new AbortController(),t=setTimeout(()=>st.abort(),15000);
+async function api(was,daten={},lang=15){
+  const st=new AbortController(),t=setTimeout(()=>st.abort(),lang*1000);
   let r;
   try{r=await fetch('./?api='+was,{method:'POST',cache:'no-store',credentials:'omit',headers:{'Content-Type':'application/json','X-Familie':tok},body:JSON.stringify(daten),signal:st.signal})}
   catch(e){throw Object.assign(new Error('Keine Verbindung zum Server.'),{netz:1})}
@@ -69,7 +69,7 @@ async function sync(){
   laeuft=true;const n=Math.min(q.length,400);
   try{
     const r=await api('sync',{rev:srv.rev||0,ops:q.slice(0,n)});
-    if(n){q.splice(0,n);LS.s('q',q)}
+    if(n){if(q.slice(0,n).some(o=>o.c==='term'||o.c==='pers'))externBald();q.splice(0,n);LS.s('q',q)}
     const war=offline;offline=false;
     if(r.d){srv=norm(r.d);LS.s('d',srv);}
     if(r.d||n||!geladen){geladen=true;bauen();zeig()}else if(war)stand();
@@ -120,12 +120,20 @@ function beginnt(e,s){
   }else if(e.w!=='tag')return false;
   return !(e.ff&&frei(s));
 }
-/* Termine aus Google Kalender: kommen vom Server, werden hier nur angezeigt */
+/* Termine aus Google Kalender: kommen vom Server. ext.w: Es wird auch nach Google geschrieben */
 let ext=LS.g('ext')||{e:{}},extAm=0;
-async function extern(){
-  if(!tok||!geladen||offline)return;extAm=Date.now();
-  try{const r=await api('extern',{rev:ext.rev||''});if(r.e){ext=r;LS.s('ext',ext);memo={};zeig()}}catch{}
+let extT=0,extN=0;
+function extNimm(r){
+  if(r.e||!!r.w!==!!ext.w){ext=r.e?r:{...ext,w:r.w};LS.s('ext',ext);memo={};zeig()}
+  if(r.d)sync();
+  if(r.warte&&extN++<8){clearTimeout(extT);extT=setTimeout(()=>extern(1),3000)}else if(!r.warte)extN=0;
 }
+async function extern(sofort){
+  if(!tok||!geladen||offline)return;extAm=Date.now();
+  try{extNimm(await api('extern',{rev:ext.rev||'',...(sofort?{jetzt:1}:{})},90))}catch{}
+}
+/* Nach eigenen Änderungen gleich mit Google abgleichen, mehrere auf einmal */
+const externBald=()=>{if(ext.w){clearTimeout(extT);extN=0;extT=setTimeout(()=>extern(1),1200)}};
 function extTage(){
   if(memo.ext)return memo.ext;const m={};
   for(const[id,e]of Object.entries(ext.e||{})){const l=e.bis?Math.min(diff(e.d,e.bis),400):0;for(let k=0;k<=l;k++){const t=plus(e.d,k);(m[t]=m[t]||[]).push({id,e,s:e.d,t,k,l})}}
@@ -532,13 +540,13 @@ S.mehr=()=>{
   return`<div class="mehr"><section><h2>Familie</h2><p>Wer selbst fährt, wird beim Bringen und Holen vorgeschlagen.</p><div class="liste">${leute().map(p=>`<button class="zeile" data-a="pers" data-id="${p.id}">${marke(p.id)}<span class="txt"></span><small>${p.fahr?'fährt':''}</small>${ic('vor')}</button>`).join('')}</div><button class="kn" data-a="pers">${ic('plus')}Person</button></section>
   <section><h2 style="margin-bottom:9px">Aussehen</h2><div class="reiter">${[['auto','Automatisch'],['hell','Hell'],['dunkel','Dunkel']].map(([k,t])=>`<button data-a="thema" data-k="${k}" aria-pressed="${th===k}">${t}</button>`).join('')}</div></section>
   ${TAFEL?'<section><p>Passwort, Links und Sicherung findest du, wenn du die Familienzentrale direkt im Browser öffnest.</p></section>':`<section><h2>Home Assistant</h2><p>Diese Adresse als Dashboard vom Typ „Webseite“ eintragen. Sie braucht kein Passwort, also bitte nicht weitergeben.</p>${links?adr('lt',ORT+'#tafel='+links.tafel):'<p>Wird geladen …</p>'}<button class="kn klein" data-a="linkneu" data-k="tafel">Neue Adresse erzeugen</button></section>
-  <section><h2>Google Kalender</h2><p>Termine aus Google erscheinen in der Spalte der Person. Neues ist nach etwa zehn Minuten da.</p>${gListe?.length?`<div class="liste">${gListe.map(g=>`<button class="zeile" data-a="gWeg" data-id="${esc(g.id)}">${g.p?marke(g.p):'<span class="marke" style="--f:#b9c6d2">Alle</span>'}<span class="txt">${esc(g.n||'Google Kalender')}<br><small class="${g.fehler?'spaet':''}">${esc(g.fehler||g.anz+(g.anz===1?' Termin':' Termine'))}</small></span>${ic('zu')}</button>`).join('')}</div>`:''}<button class="kn" data-a="gNeu">${ic('plus')}Google Kalender verbinden</button></section>
+  <section><h2>Google Kalender</h2><p>${gListe?.some(g=>g.w)?'Termine laufen in beide Richtungen. Was du hier einträgst, steht gleich in Google. Was du in Google änderst, ist nach etwa einer Minute hier.':'Verbinde die Kalender der Familie. Termine können in beide Richtungen laufen oder nur aus Google gelesen werden.'}</p>${gListe?.length?`<div class="liste">${gListe.map(g=>`<div class="zeile">${g.p?marke(g.p):'<span class="marke alle">Alle</span>'}<span class="txt">${esc(g.n||'Google Kalender')}<br><small class="${g.fehler?'spaet':''}">${esc(g.fehler||(g.w?'liest und schreibt':'nur lesen')+', '+(g.anz+(g.eigen||0))+' Termine')}</small></span>${g.w?'':`<button class="kn klein" data-a="gNeu" data-p="${esc(g.p)}" data-v="${esc(g.c)}">Auch schreiben</button>`}<button class="rund leise" data-a="gWeg" data-id="${esc(g.id)}" aria-label="Verbindung trennen" style="margin:-6px -8px -6px 0">${ic('zu')}</button></div>`).join('')}</div>`:''}<div class="knr"><button class="kn" data-a="gNeu">${ic('plus')}Google Kalender verbinden</button>${gKonto?'<button class="kn" data-a="gKonto">Schlüssel ersetzen</button>':''}</div></section>
   <section><h2>Kalender-Abo</h2><p>Damit erscheinen eure Termine auch in Home Assistant oder im Handykalender. Das Abo kann nur lesen.</p><label class="f"><span>Termine von</span><select class="feld" data-c="icalWer"><option value="">allen</option>${leute().map(p=>`<option value="${p.id}" ${icalWer===p.id?'selected':''}>${esc(p.n)}</option>`).join('')}</select></label>${links?adr('li',ORT+'?ical='+links.ical+(icalWer?'&wer='+icalWer:'')):''}<button class="kn klein" data-a="linkneu" data-k="ical">Neue Adresse erzeugen</button></section>
   <section><h2>Sicherung</h2><p>Der Server hebt die Stände der letzten 14 Tage auf, an denen sich etwas geändert hat. Zusätzlich kannst du alles als Datei speichern.</p><div class="knr"><button class="kn" data-a="sichern">Als Datei speichern</button><button class="kn" data-a="laden">Aus Datei wiederherstellen</button></div><input type="file" id="datei" accept=".json,application/json" hidden></section>
   <section><h2>Update</h2>${!upd?'<p>Wird geprüft …</p>':upd.fehler?`<p>${esc(upd.fehler)}</p>`:upd.da?`<p>Version ${esc(upd.version)} ist da. Eure Einträge bleiben erhalten.</p>${upd.neu.length?`<ul style="padding-left:20px;margin:0 0 14px">${upd.neu.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}`:`<p>Ihr habt die neueste Version (${V}).</p>`}<div class="knr">${upd?.da?'<button class="kn haupt" data-a="updHolen">Update holen</button>':'<button class="kn" data-a="updSehen">Nach Updates sehen</button>'}${upd?.vorige?`<button class="kn" data-a="updZurueck">Zurück zu Version ${esc(upd.vorige)}</button>`:''}${links?`<button class="kn" data-a="ghNeu">${links.gh?'GitHub-Schlüssel ändern':'GitHub-Schlüssel eintragen'}</button>`:''}</div></section>
   <section><h2>Zugang</h2><p>${links?(links.geraete===1?'Ein Gerät ist':links.geraete+' Geräte sind')+' angemeldet.':''} Ein neues Passwort meldet alle anderen Geräte ab.</p><div class="knr"><button class="kn" data-a="pwneu">Passwort ändern</button><button class="kn rot" data-a="abmelden">Dieses Gerät abmelden</button></div></section>`}<p class="leise">Version ${V}</p></div>`;
 };
-let icalWer='',gListe=null,upd=null;
+let icalWer='',gListe=null,gKonto='',upd=null;
 const updSehen=()=>api('update',{}).then(r=>upd=r).catch(e=>upd={fehler:e.message}).then(()=>{if(sicht==='mehr')zeig()});
 async function updTun(was,b){
   b.disabled=true;b.textContent='Einen Moment …';
@@ -557,7 +565,7 @@ function zeig(){
   if(fid){const e=document.getElementById(fid);if(e){if(val!==null&&!e.readOnly)e.value=val;e.focus({preventScroll:true});try{e.setSelectionRange(sel,sel)}catch{}}}
   if(scrollY!==y)scrollTo(0,y);
 }
-function geh(s){sicht=s;filter='';rOffen='';packF='';if(s==='mehr'&&!TAFEL){links=null;api('links').then(r=>{links=r;if(sicht==='mehr')zeig()}).catch(e=>toast(e.message));upd=null;updSehen();api('google').then(r=>{gListe=r.liste;if(sicht==='mehr')zeig()}).catch(()=>{})}zeig();scrollTo(0,0)}
+function geh(s){sicht=s;filter='';rOffen='';packF='';if(s==='mehr'&&!TAFEL){links=null;api('links').then(r=>{links=r;if(sicht==='mehr')zeig()}).catch(e=>toast(e.message));upd=null;updSehen();api('google').then(r=>{gListe=r.liste;gKonto=r.konto;if(sicht==='mehr')zeig()}).catch(()=>{})}zeig();scrollTo(0,0)}
 
 /* ---------- Meldungen und Fenster ---------- */
 let tt;
@@ -589,10 +597,34 @@ const WDH=[['','Nie'],['tag','Jeden Tag'],['woche','Jede Woche'],['woche2','Alle
 const fehl=(f,t)=>{$('.fehler',f)?.remove();$('.di',f).insertAdjacentHTML('afterbegin',`<div class="fehler" role="alert">${esc(t)}</div>`);f.closest('dialog').scrollTop=0};
 const setzen=(alt,neu)=>{const s={};for(const k of Object.keys(neu)){const v=neu[k]===''||neu[k]===false||neu[k]===undefined?null:neu[k];if(JSON.stringify(v)!==JSON.stringify(alt?.[k]??null))s[k]=v}return s};
 
+/* Termine, die in Google entstanden sind, werden direkt dort geändert */
+async function gTun(x,g,alles,text){
+  try{extNimm(await api('gtermin',{...x,k:g.g.k,i:g.g.i,...(g.g.r&&!alles?{o:g.g.o}:{}),rev:ext.rev||''},90));toast(text);return true}
+  catch(e){toast(e.netz?'Keine Verbindung. Termine aus Google lassen sich nur online ändern.':e.message);return false}
+}
+function gTerminForm(g,alles){
+  fenster(alles?'Ganze Serie ändern':g.g.r?'Nur diesen Tag ändern':'Termin ändern',`<label class="f"><span>Was</span><input class="feld" name="t" maxlength="200" autocomplete="off" value="${esc(g.t)}"></label>
+  ${alles?'':`<div class="zwei"><label class="f"><span>Datum</span><input class="feld" type="date" name="d" value="${esc(g.d)}"></label><label class="f"><span>Bis Datum</span><input class="feld" type="date" name="bis" value="${esc(g.bis)}"></label></div>`}
+  ${alles&&!g.von?'':`<div class="zwei"><label class="f"><span>Von</span><input class="feld" type="time" name="von" value="${esc(g.von)}"></label><label class="f"><span>Bis</span><input class="feld" type="time" name="ende" value="${esc(g.ende)}"></label></div>`}
+  <label class="f"><span>Ort</span><input class="feld" name="ort" maxlength="200" autocomplete="off" value="${esc(g.ort)}"></label><label class="f"><span>Notiz</span><textarea class="feld" name="notiz" maxlength="2000" rows="2">${esc(g.notiz)}</textarea></label>`,'<button class="kn haupt">Speichern</button>',async(a,f,b,d)=>{
+    if(a!=='ok')return;
+    const n={};for(const k of['t','d','bis','von','ende','ort','notiz'])if(f.elements[k])n[k]=f.elements[k].value.trim();
+    if(!n.t)return fehl(f,'Bitte gib dem Termin einen Namen.');if('d'in n&&!n.d)return fehl(f,'Bitte wähle ein Datum.');
+    if(n.bis&&n.bis<n.d)return fehl(f,'Das Bis-Datum liegt vor dem Beginn.');if(n.bis===n.d)n.bis='';if(!n.von&&n.ende||alles&&g.von&&!n.von)return fehl(f,'Bitte trag auch ein, wann der Termin beginnt.');
+    const set={},zeit=['d','bis','von','ende'];for(const k of['t','ort','notiz'])if(n[k]!==(g[k]||'').trim())set[k]=n[k];
+    if(zeit.some(k=>k in n&&n[k]!==(g[k]||'')))for(const k of zeit)if(k in n)set[k]=n[k];
+    if(!Object.keys(set).length)return d.close();
+    const k=$('.df .haupt',f);k.disabled=true;k.textContent='Wird gespeichert …';
+    if(await gTun({was:'aendern',set},g,alles,'Gespeichert: '+n.t))d.close();else{k.disabled=false;k.textContent='Speichern'}
+  });
+}
 /* Termin ansehen */
 function terminZeigen(id,s){
   const g=ext.e?.[id];
-  if(g)return fenster(g.t,`<p><b>${langD(g.d)}</b>${g.bis?' bis '+langD(g.bis):''}${g.von?', '+esc(g.von)+(g.ende?' bis '+esc(g.ende):''):''}</p>${g.ort?`<p style="margin-top:4px">${esc(g.ort)}</p>`:''}<div style="margin:12px 0">${marken(g.p).replace('class="marken"','class="marken links"')}</div><p class="leise">Dieser Termin kommt aus Google Kalender. Ändern oder löschen kannst du ihn nur dort.</p>`,'');
+  if(g)return fenster(g.t,`<p><b>${langD(g.d)}</b>${g.bis?' bis '+langD(g.bis):''}${g.von?', '+esc(g.von)+(g.ende?' bis '+esc(g.ende):''):''}</p>${g.ort?`<p style="margin-top:4px">${esc(g.ort)}</p>`:''}<div style="margin:12px 0">${marken(g.p).replace('class="marken"','class="marken links"')}</div><p class="leise">${g.g?'Dieser Termin steht in Google Kalender. Änderungen werden dort gespeichert.':'Dieser Termin kommt aus Google Kalender. Ändern oder löschen kannst du ihn nur dort.'}</p>`,!g.g?'':g.g.r?`<div class="serie"><span>Nur diesen Tag</span><button type="button" class="kn" data-d="einzel">Ändern</button><button type="button" class="kn rot" data-d="einzelWeg">Löschen</button><span>Ganze Serie</span><button type="button" class="kn" data-d="serie">Ändern</button><button type="button" class="kn rot" data-d="serieWeg">Löschen</button></div>`:'<button type="button" class="kn rot" data-d="einzelWeg">Löschen</button><button type="button" class="kn haupt" data-d="einzel">Ändern</button>',async(a,f,b,d)=>{
+    if(a==='einzel'||a==='serie')gTerminForm(g,a==='serie');
+    if(a==='einzelWeg'||a==='serieWeg'){const alles=a==='serieWeg';if(!await frage(alles?'Ganze Serie löschen?':'Termin löschen?',g.t+(alles?' wird mit allen Tagen':' am '+kurzD(g.d)+' wird')+' auch in Google Kalender gelöscht.','Löschen',1))return;d.close();await gTun({was:'weg'},g,alles,'Termin gelöscht')}
+  });
   const e=D.term[id];if(!e)return;
   if(e.r&&D.reise[e.r]){sicht='reise';rOffen=e.r;packF='';zeig();return scrollTo(0,0)}
   const o={id,e,s,t:s,k:0,l:e.bis?diff(e.d,e.bis):0};
@@ -777,15 +809,33 @@ function ghForm(){
     try{await api('update',{was:'schluessel',s:a==='weg'?'':s});links.gh=a==='ok';d.close();toast(a==='ok'?'Schlüssel ist gespeichert':'Schlüssel ist entfernt');upd=null;zeig();updSehen()}catch(e){k.disabled=false;fehl(f,e.message)}
   });
 }
-function gForm(p=''){
-  fenster('Google Kalender verbinden',`<div class="f"><span>Für wen</span><div class="wahl" data-w="p">${[...leute(),{id:'',n:'Alle',f:'#b9c6d2'}].map(x=>`<button type="button" data-d="wer" data-v="${x.id}" aria-pressed="${x.id===p}" style="--f:${esc(x.f)}">${esc(x.n)}</button>`).join('')}</div></div>
-  <div class="f"><span>So findest du die Adresse</span><ol style="padding-left:22px;line-height:1.5"><li>Am Computer calendar.google.com öffnen. In der App geht es nicht.</li><li>Zahnrad, dann Einstellungen.</li><li>Links den Kalender anklicken, dann „Kalender integrieren“.</li><li>„Privatadresse im iCal-Format“ kopieren. Sie heißt manchmal auch „Geheime Adresse“.</li></ol></div>
-  <label class="f"><span>Adresse einfügen</span><input class="feld" name="a" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…"></label><p class="leise">Die Adresse bleibt am Server und wird nirgends angezeigt. Gib sie sonst niemandem.</p>`,'<button class="kn haupt">Verbinden</button>',async(a,f,b,d)=>{
+const gWer=p=>`<div class="f"><span>Für wen</span><div class="wahl" data-w="p">${[...leute(),{id:'',n:'Alle',f:'#b9c6d2'}].map(x=>`<button type="button" data-d="wer" data-v="${x.id}" aria-pressed="${x.id===p}" style="--f:${esc(x.f)}">${esc(x.n)}</button>`).join('')}</div></div>`;
+const gListen=(...x)=>`<ol style="padding-left:22px;line-height:1.5">${x.map(t=>`<li>${t}</li>`).join('')}</ol>`;
+/* Schlüssel des Dienstkontos: einmalig, danach reicht das Freigeben der Kalender */
+function gKontoForm(p,c){
+  fenster('Google-Schlüssel einrichten',`<p class="leise" style="margin-bottom:14px">Damit die Familienzentrale in Google schreiben darf, braucht sie einen eigenen Zugang. Das ist einmal am Computer zu machen und kostet nichts.</p><div class="f"><span>So geht es</span>${gListen('console.cloud.google.com öffnen, anmelden und ein neues Projekt anlegen, z. B. „Familienzentrale“.','Oben nach „Google Calendar API“ suchen und „Aktivieren“ wählen.','Im Menü „IAM und Verwaltung“, dann „Dienstkonten“, „Dienstkonto erstellen“. Ein Name reicht, Rollen sind nicht nötig.','Das neue Dienstkonto anklicken, „Schlüssel“, „Schlüssel hinzufügen“, „Neuen Schlüssel erstellen“, „JSON“. Eine Datei wird heruntergeladen.')}</div><label class="f"><span>Diese Datei auswählen</span><input class="feld" type="file" name="s" accept=".json,application/json"></label><p class="leise">Der Schlüssel bleibt auf eurem Server und wird nicht mehr angezeigt. Lösch die Datei danach und schick sie niemandem.</p>`,'<button class="kn haupt">Prüfen und speichern</button>',async(a,f,b,d)=>{
+    if(a!=='ok')return;const x=f.elements.s.files[0],k=$('.df .haupt',f);if(!x)return fehl(f,'Bitte wähl die JSON-Datei aus.');if(x.size>20000)return fehl(f,'Das ist nicht die richtige Datei.');
+    k.disabled=true;k.textContent='Wird geprüft …';
+    try{const r=await api('google',{was:'konto',s:await x.text()},40);gListe=r.liste;gKonto=r.konto;zeig();toast('Der Schlüssel funktioniert');gForm(p,c)}catch(e){k.disabled=false;k.textContent='Prüfen und speichern';fehl(f,e.message)}
+  });
+}
+function gForm(p='',c='',nur=0){
+  if(!nur&&!gKonto&&gListe===null)return api('google').then(r=>{gListe=r.liste;gKonto=r.konto;gForm(p,c)}).catch(e=>toast(e.message));
+  const art=`<div class="f"><div class="reiter"><button type="button" data-d="art" data-v="" aria-pressed="${!nur}">Lesen und schreiben</button><button type="button" data-d="art" data-v="1" aria-pressed="${!!nur}">Nur lesen</button></div></div>`;
+  fenster('Google Kalender verbinden',art+gWer(p)+(nur?`<div class="f"><span>So findest du die Adresse</span>${gListen('Am Computer calendar.google.com öffnen. In der App geht es nicht.','Zahnrad, dann Einstellungen.','Links den Kalender anklicken, dann „Kalender integrieren“.','„Privatadresse im iCal-Format“ kopieren. Sie heißt manchmal auch „Geheime Adresse“.')}</div>
+  <label class="f"><span>Adresse einfügen</span><input class="feld" name="a" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…"></label><p class="leise">Die Adresse bleibt am Server und wird nirgends angezeigt. Gib sie sonst niemandem.</p>`:!gKonto?'<p>Dafür fehlt noch der Google-Schlüssel. Er wird einmal für die ganze Familie eingerichtet.</p>':`<div class="f"><span>Kalender freigeben</span>${gListen('Am Computer calendar.google.com öffnen, mit dem Konto, dem der Kalender gehört.','Zahnrad, Einstellungen, links den Kalender anklicken.','Bei „Für bestimmte Personen freigeben“ diese Adresse hinzufügen und „Änderungen an Terminen vornehmen“ wählen:')}<div class="adr" style="margin:8px 0"><input class="feld" id="gk" readonly value="${esc(gKonto)}" aria-label="Adresse der Familienzentrale"><button type="button" class="kn" data-d="kopie">Kopieren</button></div></div>
+  <label class="f"><span>Kalender-ID</span><input class="feld" name="c" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@gmail.com" value="${esc(c)}"></label><p class="leise">Beim Hauptkalender ist das die Gmail-Adresse. Bei anderen steht sie unter „Kalender integrieren“. Eure kommenden Termine werden nach dem Verbinden in den Kalender eingetragen.</p>`),`<button class="kn haupt">${!nur&&!gKonto?'Schlüssel einrichten':'Verbinden'}</button>`,async(a,f,b,d)=>{
     if(a==='wer')$$('[data-d=wer]',f).forEach(x=>x.setAttribute('aria-pressed',x===b));
+    const w=$('[data-d=wer][aria-pressed=true]',f);
+    if(a==='kopie')return A.kopie({id:'gk'});
+    if(a==='art')return gForm(w?w.dataset.v:null,f.elements.c?.value||c,b.dataset.v?1:0);
     if(a==='ok'){
-      const w=$('[data-d=wer][aria-pressed=true]',f),u=f.elements.a.value.trim(),k=$('.df .haupt',f);if(!w)return fehl(f,'Bitte wähl aus, zu wem der Kalender gehört.');if(!u)return fehl(f,'Bitte füg die Adresse ein.');
+      if(!nur&&!gKonto)return gKontoForm(w?w.dataset.v:null,c);
+      const u=f.elements[nur?'a':'c'].value.trim(),k=$('.df .haupt',f);if(!w)return fehl(f,'Bitte wähl aus, zu wem der Kalender gehört.');if(!u)return fehl(f,nur?'Bitte füg die Adresse ein.':'Bitte trag die Kalender-ID ein.');
       k.disabled=true;k.textContent='Wird verbunden …';
-      try{gListe=(await api('google',{was:'neu',p:w.dataset.v,a:u})).liste;d.close();zeig();toast(gListe.at(-1).anz+' Termine aus Google übernommen');extern()}catch(e){k.disabled=false;k.textContent='Verbinden';fehl(f,e.message)}
+      try{gListe=(await api('google',nur?{was:'neu',p:w.dataset.v,a:u}:{was:'schreib',p:w.dataset.v,c:u},40)).liste;d.close();zeig();
+        if(nur){toast(gListe.at(-1).anz+' Termine aus Google übernommen');extern()}else{toast('Verbunden. Die Termine werden abgeglichen.');await extern(1);gListe=(await api('google')).liste;if(sicht==='mehr')zeig()}}
+      catch(e){if(!$('.df .haupt',f))return toast(e.message);k.disabled=false;k.textContent='Verbinden';fehl(f,e.message)}
     }
   });
 }
@@ -802,8 +852,8 @@ function persForm(id){
 
 /* ---------- Klicks ---------- */
 const A={...reiseKlicks,updSehen:()=>{upd=null;zeig();updSehen()},updHolen:(b,k)=>updTun('holen',k),
-  updZurueck:async(b,k)=>{if(await frage('Vorige Version zurückholen?','Eure Einträge bleiben erhalten. Neue Funktionen sind dann vorerst weg.','Zurückholen'))updTun('zurueck',$('[data-a=updZurueck]')||k)},gNeu:()=>gForm(null),ghNeu:()=>ghForm(),
-  gWeg:async b=>{const g=gListe.find(x=>x.id===b.id);if(!await frage('Verbindung trennen?','Die Termine aus '+(g?.n||'diesem Kalender')+' verschwinden aus der Familienzentrale. In Google bleibt alles, wie es ist.','Trennen',1))return;try{gListe=(await api('google',{was:'weg',id:b.id})).liste;zeig();extern()}catch(e){toast(e.message)}},
+  updZurueck:async(b,k)=>{if(await frage('Vorige Version zurückholen?','Eure Einträge bleiben erhalten. Neue Funktionen sind dann vorerst weg.','Zurückholen'))updTun('zurueck',$('[data-a=updZurueck]')||k)},gNeu:b=>gForm(b.p??null,b.v||''),gKonto:()=>gKontoForm(null,''),ghNeu:()=>ghForm(),
+  gWeg:async b=>{const g=gListe.find(x=>x.id===b.id);if(!await frage('Verbindung trennen?','Die Termine aus '+(g?.n||'diesem Kalender')+' verschwinden aus der Familienzentrale. In Google bleibt alles, wie es ist.'+(g?.w?' Auch eure Termine, die schon dort stehen.':''),'Trennen',1))return;try{gListe=(await api('google',{was:'weg',id:b.id})).liste;zeig();extern()}catch(e){toast(e.message)}},
   geh:b=>geh(b.k),filter:b=>{filter=filter===b.id?'':b.id;zeig()},
   term:b=>terminZeigen(b.id,b.s),neuT:b=>terminForm(null,{d:b.s,von:b.v||'',p:filter?[filter]:[]}),tagAuf:b=>{kalArt='monat';mTag=b.s;mAb=b.s.slice(0,7)+'-01';zeig()},
   fahrer:b=>fahrerWahl(b.id,b.s,b.k),aufg:b=>aufgForm(b.id,b.s?{d:b.s}:{}),planen:b=>planen(b.id),aufgArt:b=>{aufgArt=b.k;LS.s('aufgArt',b.k);zeig()},wBl:b=>{wAb=+b.n?plus(wAb,+b.n):heute();zeig()},essen:b=>essenForm(b.s,b.k),pers:b=>persForm(b.id),
@@ -842,7 +892,7 @@ async function tuer(){
   document.body.innerHTML=`<form class="tuer" novalidate>${schild}<h1>${da?'Anmelden':'Familienzentrale einrichten'}</h1><p>${da?'Mit eurem Familienpasswort. Dieses Gerät bleibt danach angemeldet.':'Leg ein gemeinsames Passwort für die ganze Familie fest.'}</p><div class="fehler" role="alert" hidden></div>${da?'':'<label class="f"><span>Einrichtungscode, steht am Server in daten/einrichtungscode.php</span><input class="feld" name="code" autocomplete="off" autocapitalize="none"></label>'}<label class="f"><span>${da?'Passwort':'Neues Passwort, mindestens 8 Zeichen'}</span><input class="feld" type="password" name="pw" autocomplete="${da?'current':'new'}-password"></label><button class="kn haupt">${da?'Anmelden':'Einrichten'}</button></form>`;
   const f=$('form');
   f.onsubmit=async e=>{e.preventDefault();e.stopPropagation();const b=$('button',f);b.disabled=true;
-    try{const u=navigator.userAgent,r=await api(da?'login':'start',{pw:f.elements.pw.value,code:f.elements.code?.value,g:/iPad|iPhone|Android|Windows|Mac|Linux/.exec(u)?.[0]||'Gerät'});tok=r.token;LS.s('tok',tok);document.body.innerHTML='';srv=norm({});geladen=false;laeuft=false;await sync();if(!da){geh('mehr');toast('Fertig. Prüf bitte gleich, wer selbst fährt.')}else geh('heute')}
+    try{const u=navigator.userAgent,r=await api(da?'login':'start',{pw:f.elements.pw.value,code:f.elements.code?.value,g:/iPad|iPhone|Android|Windows|Mac|Linux/.exec(u)?.[0]||'Gerät'});tok=r.token;LS.s('tok',tok);document.body.innerHTML='';srv=norm({});geladen=false;laeuft=false;await sync();if(!da){geh('mehr');toast('Fertig. Prüf bitte gleich, wer selbst fährt.')}else geh('heute');extern()}
     catch(x){b.disabled=false;const y=$('.fehler',f);if(!y)throw x;y.hidden=false;y.textContent=x.message}};
 }
 function tuerTafel(){document.body.innerHTML=`<div class="tuer">${schild}<h1>Diese Adresse gilt nicht mehr</h1><p>Öffne ${esc(ORT)} im Browser, melde dich an und kopiere in den Einstellungen die neue Adresse für Home Assistant.</p></div>`}
@@ -864,7 +914,7 @@ setInterval(()=>{
   else if(jetzt()!==minJetzt&&sicht==='heute'&&!$('dialog[open]')){minJetzt=jetzt();zeig()}
   if(TAFEL&&Date.now()-letzt>18e4&&(sicht!=='heute'||scrollY>0||$('dialog[open]'))){$$('dialog[open]').forEach(d=>d.close());letzt=Date.now();geh('heute')}
 },5000);
-setInterval(()=>{if(!document.hidden)sync().then(()=>{if(Date.now()-extAm>12e4)extern()})},10000);
+setInterval(()=>{if(!document.hidden)sync().then(()=>{if(Date.now()-extAm>(ext.w?6e4:12e4))extern()})},10000);
 addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});addEventListener('online',()=>sync());
 if('serviceWorker'in navigator&&!TAFEL)navigator.serviceWorker.register('./?sw=1').catch(()=>{});
 if(tok){bauen();zeig();sync().then(()=>{extern();if(!geladen&&tok&&!$('#main'))document.body.innerHTML=`<div class="tuer">${schild}<div class="fehler">Keine Verbindung zum Server.</div><button class="kn haupt" onclick="location.reload()">Noch einmal versuchen</button></div>`})}else tuer();

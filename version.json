@@ -1,8 +1,8 @@
 {
- "version": "1.9",
- "sha256": "89c210686b40d6e851872f38111cd009d12f60805a3fd786b6a27cda19030d42",
+ "version": "2.0",
+ "sha256": "4a6955b07dab18d474b4367e54c4b6c38ca136bf1c6f141b45da7e3faa9519bc",
  "neu": [
-  "Einkauf: Menge in jeder Zeile, mit Plus, Minus und Einheiten zum Antippen",
-  "Gleiche Mengen werden zusammengezählt"
+  "Google Kalender in beide Richtungen: Termine eintragen, ändern und löschen, hier oder in Google",
+  "Einrichten unter Einstellungen, Google Kalender"
  ]
 }
