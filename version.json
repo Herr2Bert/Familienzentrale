@@ -1,8 +1,7 @@
 {
- "version": "2.0",
- "sha256": "4a6955b07dab18d474b4367e54c4b6c38ca136bf1c6f141b45da7e3faa9519bc",
+ "version": "2.1",
+ "sha256": "d84459cf4ffdde97b02d06937d990f7e0be705e3c51d0fed5a8fb152ac357a78",
  "neu": [
-  "Google Kalender in beide Richtungen: Termine eintragen, ändern und löschen, hier oder in Google",
-  "Einrichten unter Einstellungen, Google Kalender"
+  "Google Kalender: Änderungen aus Google sind jetzt nach etwa zehn Sekunden da"
  ]
 }

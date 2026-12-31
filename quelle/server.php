@@ -637,13 +637,22 @@ function fz_gueber(array $e, array $s, array $n, string $vor): ?array {
 function fz_ghash(?array $b): string { return $b === null ? '' : md5((string) json_encode($b)); }
 
 /* Der eigentliche Abgleich. Rückgabe: geändert, noch Arbeit übrig, gerade belegt */
-function fz_gabgleich(array $z): array {
+function fz_gabgleich(array $z, bool $sofort = true): array {
     $r = ['d' => false, 'rest' => false, 'warte' => false]; $K = $z['gkonto'] ?? null;
     $kal = array_filter($z['google'] ?? [], fn($g) => isset($g['c']));
     if (!$K || !$kal) return $r;
     $lauf = @fopen(FZ_ORDNER . '/gsperre.php', 'c');
     if (!$lauf || !flock($lauf, LOCK_EX | LOCK_NB)) return ['warte' => true] + $r;
-    @set_time_limit(120); ignore_user_abort(true); $start = microtime(true);
+    @set_time_limit(120); ignore_user_abort(true); $start = microtime(true); $los = time();
+    // Zwischendurch nur kurz fragen, ob sich etwas getan hat. Alle zehn Minuten wird trotzdem alles verglichen.
+    $puls = fz_lesen('gpuls') ?? []; @touch(FZ_ORDNER . '/gpuls.php');
+    if (!$sofort && ($puls['am'] ?? 0) > $los - 600 && ($puls['kal'] ?? '') === implode(',', array_keys($kal)) && ($puls['rev'] ?? 0) === (fz_lesen('familie')['rev'] ?? 1)) {
+        try {
+            $da = false; $q = http_build_query(['updatedMin' => gmdate('Y-m-d\TH:i:s\Z', $puls['am'] - 20), 'showDeleted' => 'true', 'maxResults' => 1, 'fields' => 'items(id),nextPageToken']);
+            foreach ($kal as $g) { $a = fz_gapi($K, 'GET', rawurlencode($g['c']) . "/events?$q"); if (!empty($a['items']) || !empty($a['nextPageToken'])) { $da = true; break; } }
+            if (!$da) return $r;
+        } catch (FzGoogle $e) { }
+    }
     $st = fz_lesen('gsync') ?? []; $L = []; $F = []; $fund = []; $fehlt = 0;
     foreach ($kal as $k => $g) {
         try {
@@ -758,6 +767,7 @@ function fz_gabgleich(array $z): array {
     $sperre = fz_sperre(); $z = fz_lesen('zugang') ?? []; $x = fz_lesen('google') ?? [];
     foreach ($kal as $k => $_) $x[$k] = $fertig[$k] ?? ['fehler' => $F[$k] ?? '', 'versuch' => time()] + ($x[$k] ?? []);
     fz_schreiben('google', array_intersect_key($x, $z['google'] ?? [])); fz_schreiben('gsync', array_intersect_key($st, $z['google'] ?? []));
+    fz_schreiben('gpuls', $F || $r['rest'] ? [] : ['am' => $los, 'rev' => $d['rev'], 'kal' => implode(',', array_keys($kal))]);
     fclose($sperre); fclose($lauf);
     return $r;
 }
@@ -863,9 +873,9 @@ if (isset($_GET['api'])) {
             fz_schreiben('google', array_intersect_key($x, $z['google'] ?? []));
         }
         $api = array_keys(array_filter($z['google'] ?? [], fn($g) => isset($g['c']))); $r = [];
-        if ($api && !empty($z['gkonto']) && (!empty($in['jetzt']) || min(array_map(fn($k) => $x[$k]['versuch'] ?? 0, $api)) < time() - 55)) {
+        if ($api && !empty($z['gkonto']) && (!empty($in['jetzt']) || (int) @filemtime(FZ_ORDNER . '/gpuls.php') < time() - (array_filter($api, fn($k) => !empty($x[$k]['fehler'])) ? 55 : 8))) {
             fclose($sperre);
-            for ($i = 0; $i < (empty($in['jetzt']) ? 1 : 12); $i++) { $r = fz_gabgleich($z); if (!$r['warte']) break; usleep(700000); }
+            for ($i = 0; $i < (empty($in['jetzt']) ? 1 : 12); $i++) { $r = fz_gabgleich($z, !empty($in['jetzt'])); if (!$r['warte']) break; usleep(700000); }
             $sperre = fz_sperre(); $z = fz_lesen('zugang') ?? []; $x = fz_lesen('google') ?? [];
         }
         $t = fz_google_termine($z, $x); $rev = md5((string) json_encode($t));
