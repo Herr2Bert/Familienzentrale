@@ -1,9 +1,8 @@
 {
- "version": "2.3",
- "sha256": "fc4da89be2987270895603e5956c308c23241c2c3d5fcda406890424b1fe4979",
+ "version": "2.4",
+ "sha256": "7a18da6adf3d459245a8b7087fa650a80e2c07836d074e0c021eed4e2fbdc781",
  "neu": [
-  "Müllabfuhr: Am Vortag steht auf der Startseite, welche Tonne hinausgehört",
-  "Countdown für Urlaube und besondere Termine",
-  "Einkauf nach Geschäft, mit Notiz und eigener Reihenfolge der Abteilungen"
+  "Angebote: Flugblatt und Angebote der Geschäfte mit einem Tipp auf wogibtswas.at öffnen",
+  "Zu jedem Artikel auf der Einkaufsliste nach Angeboten suchen"
  ]
 }
