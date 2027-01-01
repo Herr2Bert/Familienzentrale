@@ -216,7 +216,7 @@ S.heute=()=>{
   const a=aufgAm(h),am=aufgAm(m);
   const neuT=`<button class="kn klein" data-a="neuT" data-s="${h}">${ic('plus')}Termin</button>`;
   const links=`<div class="datum"><div class="schild"><b>${tnr(h)}</b><span>${MON[mnr(h)]}</span></div><div><h1>${TAGE[wtag(h)]}</h1><div class="leise">${esc(tagInfo(h))}</div><div class="uhr" id="uhr">${jetzt()}</div></div></div>
-  ${mHinweis()}${zCount()}
+  ${mHinweis()}${zCount()}<button class="kn klein tbl" data-a="tageAuf">Alle Tage bis … ansehen</button>
   <section><div class="kopfz"><h2>Heute</h2>${neuT}</div><div class="liste">${t.map(zTermin).join('')||'<div class="leer">Heute steht nichts im Kalender.</div>'}</div></section>
   ${f.length?`<section><div class="kopfz"><h2>Bringen und holen</h2></div><div class="liste">${f.map(zFahrt).join('')}</div></section>`:''}
   ${baldReisen().length?`<section><div class="kopfz"><h2>Urlaub</h2></div><div class="liste">${baldReisen().map(zReise).join('')}</div></section>`:''}
@@ -284,13 +284,14 @@ async function wach(){
 }
 document.addEventListener('visibilitychange',wach);document.addEventListener('click',()=>{if(sicht==='eink')wach()});
 const jetztLinie=()=>{const j=$('.jetzt');if(!j)return;const p=(min(jetzt())/60-j.dataset.h0)/j.dataset.n*100;j.hidden=p<0||p>100;j.style.top=p+'%'};
-const kalTitel=()=>kalArt==='monat'?MON[mnr(mAb)]+' '+mAb.slice(0,4):kalArt==='fahrt'?'Bringen und holen':tnr(ab)+'. '+(mnr(ab)!==mnr(plus(ab,6))?MON[mnr(ab)].slice(0,3)+'. ':'')+'bis '+tnr(plus(ab,6))+'. '+MON[mnr(plus(ab,6))];
+const kalTitel=()=>kalArt==='monat'?MON[mnr(mAb)]+' '+mAb.slice(0,4):kalArt==='fahrt'?'Bringen und holen':kalArt==='tage'?'Tage bis …':tnr(ab)+'. '+(mnr(ab)!==mnr(plus(ab,6))?MON[mnr(ab)].slice(0,3)+'. ':'')+'bis '+tnr(plus(ab,6))+'. '+MON[mnr(plus(ab,6))];
 const kalWeg=()=>kalArt==='monat'?mAb.slice(0,7)!==heute().slice(0,7):kalArt==='planer'&&ab!==heute();
 S.kal=()=>{
-  const reiter=`<div class="reiter">${[['planer','Woche'],['monat','Monat'],['fahrt','Fahrten']].map(([k,t])=>`<button data-a="kalArt" data-k="${k}" aria-pressed="${kalArt===k}">${t}</button>`).join('')}</div>`;
-  const dat=kalArt==='monat'?mTag:heute(),neu=breit?`<button class="kn haupt" data-a="neuT" data-s="${dat}">${ic('plus')}Termin</button>`:'',schweb=breit?'':`<button class="schweb" data-a="neuT" data-s="${dat}" aria-label="Neuer Termin">${ic('plus')}</button>`;
-  const pf=kalArt==='fahrt'?'':`<span class="pf"><button class="rund" data-a="blatt" data-n="-1" aria-label="Zurück">${ic('rueck')}</button><button class="rund" data-a="blatt" data-n="1" aria-label="Weiter">${ic('vor')}</button></span>`;
-  const leiste=`<div class="leiste kl">${breit?`<div class="kt"><h1>${kalTitel()}</h1>${pf}${kalWeg()?'<button class="kn klein" data-a="blatt" data-n="0">Heute</button>':''}</div>`:''}${reiter}${breit?neu:pf}</div>${filterL()}${schweb}`;
+  const reiter=`<div class="reiter">${[['planer','Woche'],['monat','Monat'],['fahrt','Fahrten'],['tage','Tage bis']].map(([k,t])=>`<button data-a="kalArt" data-k="${k}" aria-pressed="${kalArt===k}">${t}</button>`).join('')}</div>`;
+  const dat=kalArt==='monat'?mTag:heute(),neu=breit?`<button class="kn haupt" data-a="neuT" data-s="${dat}">${ic('plus')}Termin</button>`:'',schweb=breit||kalArt==='tage'?'':`<button class="schweb" data-a="neuT" data-s="${dat}" aria-label="Neuer Termin">${ic('plus')}</button>`;
+  const pf=kalArt==='fahrt'||kalArt==='tage'?'':`<span class="pf"><button class="rund" data-a="blatt" data-n="-1" aria-label="Zurück">${ic('rueck')}</button><button class="rund" data-a="blatt" data-n="1" aria-label="Weiter">${ic('vor')}</button></span>`;
+  const leiste=`<div class="leiste kl">${breit?`<div class="kt"><h1>${kalTitel()}</h1>${pf}${kalWeg()?'<button class="kn klein" data-a="blatt" data-n="0">Heute</button>':''}</div>`:''}${reiter}${breit?neu:pf}</div>${kalArt==='tage'?'':filterL()}${schweb}`;
+  if(kalArt==='tage')return leiste+tageAnsicht();
   if(kalArt==='fahrt'){
     let r='',n=0;
     for(let i=0;i<14;i++){const s=plus(heute(),i),f=fahrten(s);if(f.length){n++;r+=`<div class="tagtitel${i?'':' heute'}">${naheD(s)}<span>${kurzD(s)}</span></div><div class="liste">${f.map(zFahrt).join('')}</div>`}}
@@ -1043,6 +1044,7 @@ const A={...reiseKlicks,updSehen:()=>{upd=null;zeig();updSehen()},updHolen:(b,k)
   raus:b=>{const L=muellAm(b.s).filter(([,m])=>!m.raus?.[b.s]),o=v=>L.map(([id])=>({c:'muell',id,set:{['raus.'+b.s]:v}}));tu(o(1));toast(mNamen(L)+(L.length===1?' ist draußen':' sind draußen'),()=>tu(o(null)))},
   muellDatei:()=>{const i=$('#mdatei');i.onchange=()=>{const f=i.files[0];i.value='';if(f)muellDatei(f)};i.click()},
   wieder:b=>tu({c:'eink',id:b.id,set:{offen:1,am:new Date().toISOString()}}),einkEdit:b=>einkEdit(b.id),
+  tageAuf:()=>{kalArt='tage';geh('kal');scrollTo(0,0)},gebNeu:b=>terminForm(null,{d:'',von:'',p:[b.id],art:'geb',t:pname(b.id)}),cdNeu:()=>terminForm(null,{d:'',von:'',p:[],cd:1}),
   kalArt:b=>{kalArt=b.k;LS.s('kalArt',kalArt);zeig()},mTag:b=>{mTag=b.s;if(b.s.slice(0,7)!==mAb.slice(0,7))mAb=b.s.slice(0,7)+'-01';zeig()},
   blatt:b=>{const n=+b.n;if(kalArt==='monat'){if(!n){mAb=heute().slice(0,7)+'-01';mTag=heute()}else{const d=dt(mAb);d.setUTCMonth(d.getUTCMonth()+n);mAb=iso(d);mTag=mAb.slice(0,7)===heute().slice(0,7)?heute():mAb}}else ab=n?plus(ab,7*n):heute();zeig()},
   eBl:b=>{eAb=+b.n?plus(eAb,+b.n):heute();zeig()},

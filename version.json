@@ -1,10 +1,8 @@
 {
- "version": "2.7",
- "sha256": "bccac7d562e1d65452ccf31118ad9ac6b21cd181e37c51aef88da5dbea49465f",
+ "version": "2.8",
+ "sha256": "e40d0b9f8da1e65e62e2f69126854ee4603c8c7a6d72786c70773478e2ccd7b4",
  "neu": [
-  "Rechnungen scannen: Foto machen, Geschäft, Summe, Datum und Artikel werden gelesen",
-  "Ausgaben mit Statistik: je Monat, wer gezahlt hat, wofür und wo",
-  "Preise aus euren Rechnungen stehen auf der Einkaufsliste, auch von Hofer, Lidl und dm",
-  "Bei den automatischen Preisen geht Bio vor"
+  "Neue Ansicht „Tage bis“ im Kalender: Geburtstage, Ostern, Weihnachten und alle Ferien auf einen Blick",
+  "Eigene Countdowns anlegen"
  ]
 }
