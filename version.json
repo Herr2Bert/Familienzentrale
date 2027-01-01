@@ -1,8 +1,7 @@
 {
- "version": "2.8",
- "sha256": "e40d0b9f8da1e65e62e2f69126854ee4603c8c7a6d72786c70773478e2ccd7b4",
+ "version": "2.9",
+ "sha256": "24c3efa88b1044b503b006047209998a74db1a9bc948f58677c795002ffe170e",
  "neu": [
-  "Neue Ansicht „Tage bis“ im Kalender: Geburtstage, Ostern, Weihnachten und alle Ferien auf einen Blick",
-  "Eigene Countdowns anlegen"
+  "„Tage bis“ zeigt auch Halloween und Silvester"
  ]
 }

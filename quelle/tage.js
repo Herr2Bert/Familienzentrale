@@ -11,7 +11,7 @@ function tageBis(){
   /* Geburtstage, die nur im Google Kalender stehen */
   for(const[id,e]of Object.entries(ext.e||{}).sort((a,b)=>a[1].d<b[1].d?-1:1))if(e.d>=h&&!e.von&&/geburtstag/i.test(e.t||'')&&!/party|feier|einladung|geschenk/i.test(e.t)&&!geb.some(g=>g.n0===e.t.toLowerCase()||g.n0&&e.t.toLowerCase().includes(g.n0)))geb.push({s:e.d,t:e.t,a:'term',id,n0:e.t.toLowerCase(),f:wer(e.p)[0]});
   const jahr=f=>f(J)>=h?f(J):f(J+1),ostern=j=>plus(Object.entries(feiertage(j)).find(x=>x[1]==='Ostermontag')[0],-1);
-  const feste=[{t:'Ostern',s:jahr(ostern)},{t:'Weihnachten',s:jahr(j=>j+'-12-24')}];
+  const feste=[{t:'Ostern',s:jahr(ostern)},{t:'Halloween',s:jahr(j=>j+'-10-31')},{t:'Weihnachten',s:jahr(j=>j+'-12-24')},{t:'Silvester',s:jahr(j=>j+'-12-31')}];
   const F=T.filter(([,e])=>e.art==='ferien'&&(e.bis||e.d)>=h).sort((a,b)=>a[1].d<b[1].d?-1:1),ferien=[],da=new Set;
   for(const[id,e]of F){const k=(e.t||'').toLowerCase();if(da.has(k))continue;da.add(k);ferien.push({t:e.t,s:e.d,bis:e.bis||e.d,a:'term',id})}
   for(const[t,s,bis]of[...ferienRegel(J-1),...ferienRegel(J),...ferienRegel(J+1)]){const k=t.slice(0,5).toLowerCase();if(bis<h||[...da].some(x=>x.includes(k)))continue;da.add(t.toLowerCase());ferien.push({t,s,bis,vor:1})}
