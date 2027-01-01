@@ -7,7 +7,7 @@
 declare(strict_types=1);
 const FZ_VERSION = '@@VERSION@@';
 const FZ_ORDNER = __DIR__ . '/daten';
-const FZ_SAMMLUNGEN = ['pers', 'term', 'eink', 'essen', 'aufg', 'reise', 'pack', 'vorl', 'muell', 'opt'];
+const FZ_SAMMLUNGEN = ['pers', 'term', 'eink', 'essen', 'aufg', 'reise', 'pack', 'vorl', 'muell', 'ausg', 'opt'];
 date_default_timezone_set('Europe/Vienna');
 ini_set('display_errors', '0');
 
@@ -219,6 +219,7 @@ function fz_op(array &$d, $o): bool {
     foreach (['d', 'bis', 'wbis'] as $k) if (!empty($x[$k]) && (!is_string($x[$k]) || !preg_match($datum, $x[$k]) || !strtotime($x[$k]))) unset($x[$k]);
     foreach (['von', 'ende'] as $k) if (!empty($x[$k]) && (!is_string($x[$k]) || !preg_match('/^\d\d:\d\d$/', $x[$k]))) unset($x[$k]);
     if ($c === 'term' && empty($x['d'])) return false;
+    if ($c === 'ausg' && (empty($x['d']) || !is_numeric($x['s'] ?? null))) return false;
     $d[$c][$id] = $x;
     return true;
 }
@@ -232,6 +233,8 @@ function fz_aufraeumen(array &$d): void {
         foreach ($m[$k] ?? [] as $t => $_) if ($t < $alt) unset($d['muell'][$id][$k][$t]);
         if (isset($d['muell'][$id][$k]) && !$d['muell'][$id][$k]) unset($d['muell'][$id][$k]);
     }
+    $alt2 = fz_tag(date('Y-m-d'), -800);   // alte Rechnungen: Summe bleibt, die einzelnen Zeilen gehen
+    foreach ($d['ausg'] ?? [] as $id => $a) if (($a['d'] ?? '') < $alt2 && isset($a['pos'])) unset($d['ausg'][$id]['pos']);
     $vorbei = fz_tag(date('Y-m-d'), -3);
     foreach ($d['eink'] ?? [] as $id => $e) foreach (is_array($e['akt'] ?? null) ? $e['akt'] : [] as $k => $x) if ((string) ($x['bis'] ?? '') < $vorbei) {
         unset($d['eink'][$id]['akt'][$k]);
@@ -279,11 +282,11 @@ function fz_falsch(array $z, string $text): void {
 const FZ_ABLAGE = 'https://raw.githubusercontent.com/Herr2Bert/Familienzentrale/main/';
 const FZ_ABLAGE_PRIVAT = 'https://api.github.com/repos/Herr2Bert/Familienzentrale/contents/';
 /* Mit Schlüssel geht es auch, wenn die Ablage privat ist. Der Schlüssel verlässt den Server nur in Richtung GitHub. */
-function fz_ablage(string $pfad, string $gh = ''): string {
+function fz_ablage(string $pfad, string $gh = '', int $lang = 25): string {
     $u = ($gh === '' ? FZ_ABLAGE : FZ_ABLAGE_PRIVAT) . $pfad; $code = 0;
     if (!function_exists('curl_init')) fz_fehler(500, 'Auf dem Server fehlt cURL, deshalb geht das Update hier nicht.');
     $c = curl_init($u);
-    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 25, CURLOPT_ENCODING => '', CURLOPT_USERAGENT => 'Familienzentrale']);
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => $lang, CURLOPT_ENCODING => '', CURLOPT_USERAGENT => 'Familienzentrale']);
     if ($gh !== '') curl_setopt($c, CURLOPT_HTTPHEADER, ['Authorization: Bearer ' . $gh, 'Accept: application/vnd.github.raw+json', 'X-GitHub-Api-Version: 2022-11-28']);
     $t = curl_exec($c); $code = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
     if ($code === 404 && $gh === '') fz_fehler(502, 'Die GitHub-Ablage ist privat. Bitte trag einen Schlüssel ein.');
@@ -820,7 +823,7 @@ const FZ_PWORT = [
     ['eier?|hendleier|huehnereier', '31', '\beier\b|\w+eier\b|\bei\b', 'gekocht|gefaerbt|ostereier|wachtel|eierspeis|bunt|fluessig|schaum|salat|jausen'],
     ['schlagobers|obers|sahne', '34', '(?:schlag|kaffee|^| )obers\b', 'vegan|hafer|soja|spray|dose|kaffeeobers|sauer|suppen|kochobers|haltbar'],
     ['sauerrahm|rahm', '34', 'sauerrahm', 'butter|dip'],
-    ['joghurt|naturjoghurt', '34', '(?:natur ?joghurt|joghurt (?:natur|cremig|mild|3|stichfest)|^(?:\S+ ){0,3}joghurt$)', 'griech|soja|vegan|schoko|erdbeer|frucht|vanille|drink|hafer|kokos|laktosefrei'],
+    ['joghurt|naturjoghurt', '34', '(?:natur ?joghurt|joghurt (?:natur|cremig|mild|3|stichfest)|^(?:\S+ ){0,7}joghurt(?: \d.*| aus .*)?$)', 'griech|soja|vegan|schoko|erdbeer|frucht|vanille|drink|hafer|kokos|laktosefrei'],
     ['topfen', '34', '(?:mager|speise|gourmet|bauern|^| )topfen\b', 'creme|strudel|knoedel|dessert|schoko|frucht|vanille|kraeuter|topfengolatsche|tasche'],
     ['mozzarella', '33|34', 'mozzarella', 'gerieben|sticks|bueffel|salat|tomate|geraspelt|mini|gerauchert|geraeuchert|scheiben|laktosefrei'],
     ['käse|schnittkäse|käsescheiben', '33', '\b(?:gouda|edamer|emmentaler|bergbaron|butterkaese|tilsiter|geheimratskaese)\b.*(?:scheiben|gereift)?', 'gerieben|geraspelt|vegan|snack|stueck|salat|sticks|ziege'],
@@ -922,19 +925,20 @@ function fz_plesen(string $json): array {
 }
 function fz_pzeile(string $z): array {
     $x = explode("\t", $z);
-    return ['s' => $x[0], 'id' => $x[1], 'n' => $x[2], 'p' => (float) $x[3], 'c' => $x[4], 'e' => $x[5], 'q' => (float) $x[6], 'd' => $x[7], 'v' => (float) $x[8], 'b' => $x[9] === '1'];
+    return ['s' => $x[0], 'id' => $x[1], 'n' => $x[2], 'p' => (float) $x[3], 'c' => $x[4], 'e' => $x[5], 'q' => (float) $x[6], 'd' => $x[7], 'v' => (float) $x[8], 'b' => $x[9] === '1' || preg_match('/\b(?:bio|ja natuerlich|natur pur|zurueck zum ursprung)\b/', $x[0]) === 1];
 }
-function fz_ptreffer(array $Z, string $name, string $abt): array {
-    $q = fz_pnorm($name); $bio = (bool) preg_match('/\bbio\b/', $q); $q = trim((string) preg_replace('/\b(?:bio|frische?[rs]?|grosse?|kleine?|gute?|und|mit|fuer|vom|von|oder|der|die|das|ein|eine)\b|\b\d+(?: ?(?:g|kg|dag|l|ml|cl|stk|er))?\b/', ' ', $q));
+function fz_ptreffer(array $Z, string $name, string $abt, bool $nurbio = false): array {
+    $q = fz_pnorm($name); $bio = $nurbio || preg_match('/\bbio\b/', $q); $q = trim((string) preg_replace('/\b(?:bio|frische?[rs]?|grosse?|kleine?|gute?|und|mit|fuer|vom|von|oder|der|die|das|ein|eine)\b|\b\d+(?: ?(?:g|kg|dag|l|ml|cl|stk|er))?\b/', ' ', $q));
     $q = (string) preg_replace('/\s+/', ' ', $q); if (strlen($q) < 2) return [];
     $regel = null; $roh = trim((string) preg_replace('/\bbio\b/iu', '', mb_strtolower($name)));
     foreach (FZ_PWORT as $w) if (preg_match('/^(?:' . $w[0] . ')$/u', $roh)) { $regel = $w; break; }
     $T = [];
+    $nicht = $regel ? ($bio ? trim((string) preg_replace('/(^|\|)bio(?=\||$)/', '', $regel[3]), '|') : $regel[3]) : ''; if ($nicht === '') $nicht = '(?!)';
     if ($regel) foreach ($Z as $z) {
-        $t = strtok($z, "\t"); if (!preg_match('/' . $regel[2] . '/', $t) || preg_match('/' . $regel[3] . '/', $t)) continue;
+        $t = strtok($z, "\t"); if (!preg_match('/' . $regel[2] . '/', $t) || preg_match('/' . $nicht . '/', $t)) continue;
         $x = fz_pzeile($z); if (($regel[1] === '' || fz_pcode($x['c'], $regel[1])) && (!$bio || $x['b'])) $T[] = $x;
     }
-    if ($T) return $T;
+    if ($T || $regel && $nurbio) return $T;
     $W = array_values(array_filter(explode(' ', $q), fn($w) => strlen($w) > 1)); if (!$W) return [];
     $S = array_map('fz_pstamm', $W); $gr = FZ_PGRUPPEN[$abt] ?? ''; $fund = [];
     foreach ($Z as $z) {
@@ -958,7 +962,7 @@ function fz_pbest(array $T): ?array {
     usort($T, fn($a, $b) => $a['p'] / max($a['q'], .001) <=> $b['p'] / max($b['q'], .001));
     return $T[0];
 }
-function fz_pgroesse(array $x): array { return ['id' => $x['id'], 'n' => $x['n'], 'p' => $x['p'], 'q' => $x['q'], 'e' => $x['e']]; }
+function fz_pgroesse(array $x): array { return ['id' => $x['id'], 'n' => $x['n'], 'p' => $x['p'], 'q' => $x['q'], 'e' => $x['e']] + ($x['b'] ? ['b' => 1] : []); }
 function fz_pdatei(string $l): array {
     $f = FZ_ORDNER . "/preise-$l.php"; if (!is_file($f)) return [];
     $z = explode("\n", (string) file_get_contents($f)); array_shift($z); return $z;
@@ -977,6 +981,10 @@ function fz_pabruf(string $l): array {
     if ($ok === false || $code !== 200) return ['fehler' => $code && $code !== 200 ? "heisse-preise.io antwortet mit Code $code." : 'heisse-preise.io ist gerade nicht erreichbar.'];
     return fz_plesen($t);
 }
+
+/* ---------- Texterkennung für Rechnungen: einmal aus der Ablage geholt, liegt dann in daten/lesen ---------- */
+const FZ_LESEN = ['tesseract.js' => '6795ee3bde03681e64fa4ddd747c4d9acb388bb9f5e35870fe71dd22feaa1ea1', 'worker.js' => 'f113187fae220d9f895d7bd28d2b94d7640261ae91031b0d6005c2773fcb9861', 'kern.js' => 'c58b46a4c796c0b8afccf77591d5b875b6896b45d402bbce8caa6f5362447b38', 'deu.traineddata.gz' => '306c4280d0cbed46fbff727486bd43b92730181bae80f56941a091f363bdf28b'];
+function fz_lesen_da(string $n): bool { $f = FZ_ORDNER . "/lesen/$n"; return is_file($f) && is_file("$f.ok") && file_get_contents("$f.ok") === FZ_LESEN[$n]; }
 
 /* ---------- Anfragen ---------- */
 header('X-Content-Type-Options: nosniff');
@@ -1071,6 +1079,21 @@ if (isset($_GET['api'])) {
         $t = fz_google_termine($z, $x); $rev = md5((string) json_encode($t));
         fz_antwort(['rev' => $rev] + ($api ? ['w' => 1] : []) + (!empty($r['d']) ? ['d' => 1] : []) + (!empty($r['rest']) || !empty($r['warte']) && !empty($in['jetzt']) ? ['warte' => 1] : []) + (($in['rev'] ?? '') === $rev ? [] : ['e' => (object) $t]));
     }
+    if ($was === 'lesen') {
+        $fehlt = array_filter(array_keys(FZ_LESEN), fn($n) => !fz_lesen_da($n)); fclose($sperre);
+        if ($fehlt) {
+            @set_time_limit(160); ignore_user_abort(true); $o = FZ_ORDNER . '/lesen';
+            if (!is_dir($o) && !@mkdir($o, 0755)) fz_fehler(500, 'Der Ordner für die Texterkennung konnte nicht angelegt werden.');
+            foreach ($fehlt as $n) {
+                $t = fz_ablage("lesen/$n", (string) ($z['gh'] ?? ''), 60);
+                if (!hash_equals(FZ_LESEN[$n], hash('sha256', $t))) fz_fehler(502, 'Die Texterkennung wurde unvollständig geladen. Bitte noch einmal probieren.');
+                $tmp = "$o/$n." . bin2hex(random_bytes(4));
+                if (@file_put_contents($tmp, $t) !== strlen($t) || !@rename($tmp, "$o/$n")) { @unlink($tmp); fz_fehler(500, 'Die Texterkennung konnte nicht gespeichert werden. Ist auf dem Webspace noch Platz?'); }
+                file_put_contents("$o/$n.ok", FZ_LESEN[$n]);
+            }
+        }
+        fz_antwort(['ok' => 1]);
+    }
     if ($was === 'preisholen') {
         $s = fz_lesen('preise') ?? [];
         if (!fz_pfaellig($s) && (empty($in['jetzt']) || ($s['versuch'] ?? 0) > time() - 60)) fz_antwort(['ok' => 1]);
@@ -1092,10 +1115,11 @@ if (isset($_GET['api'])) {
         if ($was === 'preissuche') {
             $l = (string) ($in['l'] ?? ''); $q = mb_substr((string) ($in['q'] ?? ''), 0, 80); if (!isset($st[$l])) fz_antwort(['e' => []]);
             $Z = fz_pdatei($l); $T = fz_ptreffer($Z, $q, (string) ($in['a'] ?? '')); usort($T, fn($a, $b) => $a['p'] / max($a['q'], .001) <=> $b['p'] / max($b['q'], .001));
-            $r = []; foreach (array_slice($T, 0, 40) as $x) $r[$x['id']] = fz_pgroesse($x);
+            $r = []; foreach (array_slice(!empty($in['bio']) ? array_merge(array_filter($T, fn($x) => $x['b']), array_filter($T, fn($x) => !$x['b'])) : $T, 0, 40) as $x) $r[$x['id']] = fz_pgroesse($x);
             $W = array_filter(array_map('fz_pstamm', explode(' ', fz_pnorm($q)))); $M = [];
             if ($W) foreach ($Z as $z) { $t = strtok($z, "\t"); foreach ($W as $w) if (strpos($t, $w) === false) continue 2; $x = fz_pzeile($z); if (!isset($r[$x['id']])) $M[] = $x; if (count($M) > 400) break; }
             usort($M, fn($a, $b) => strlen($a['s']) <=> strlen($b['s'])); foreach (array_slice($M, 0, 40) as $x) $r[$x['id']] = fz_pgroesse($x);
+            if (!empty($in['bio'])) uasort($r, fn($a, $b) => ($b['b'] ?? 0) <=> ($a['b'] ?? 0));
             fz_antwort(['e' => array_values($r)]);
         }
         foreach ($st as $l => $stand) {
@@ -1104,8 +1128,11 @@ if (isset($_GET['api'])) {
                 if (!is_array($x) || !is_string($x[0] ?? null) || !is_string($x[1] ?? null)) continue;
                 $w = (string) (is_array($x[3] ?? null) && is_scalar($x[3][$l] ?? '') ? $x[3][$l] ?? '' : ''); if ($w === '-') continue;
                 $b = null; if ($w !== '') foreach ($Z as $z) if (strpos($z, "\t$w\t") !== false && ($y = fz_pzeile($z))['id'] === $w) { $b = $y; break; }
-                $fest = $b !== null; $b ??= fz_pbest(fz_ptreffer($Z, mb_substr($x[1], 0, 80), (string) ($x[2] ?? ''))); if (!$b) continue;
-                $e[$x[0]][$l] = fz_pgroesse($b) + ($fest ? ['f' => 1] : []) + ($b['v'] > $b['p'] && $b['d'] >= $frisch ? ['v' => $b['v']] : []);
+                $fest = $b !== null; $n = mb_substr($x[1], 0, 80); $a = (string) ($x[2] ?? '');
+                if (!$b && !empty($in['bio']) && !in_array($a, ['Drogerie und Haushalt', 'Haustier'], true)) $b = fz_pbest(fz_ptreffer($Z, $n, $a, true));
+                $b ??= fz_pbest(fz_ptreffer($Z, $n, $a)); if (!$b) continue;
+                $nb = !$fest && !$b['b'] && !empty($in['bio']) && !fz_pcode($b['c'], '7|8|9|26|A');
+                $e[$x[0]][$l] = fz_pgroesse($b) + ($fest ? ['f' => 1] : []) + ($nb ? ['nb' => 1] : []) + ($b['v'] > $b['p'] && $b['d'] >= $frisch ? ['v' => $b['v']] : []);
             }
         }
         fz_antwort(['e' => (object) $e, 'stand' => (object) $st] + (fz_pfaellig($s) ? ['holen' => 1] : []) + (!empty($s['fehler']) ? ['fehler' => $s['fehler']] : []));
@@ -1228,6 +1255,14 @@ if (isset($_GET['ical'])) {
     header('Content-Type: text/calendar; charset=utf-8');
     echo fz_ical(fz_lesen('familie') ?? [], preg_replace('/[^a-z0-9-]/', '', (string) ($_GET['wer'] ?? '')));
     exit;
+}
+if (isset($_GET['lesen'])) {
+    $n = basename((string) $_GET['lesen']);
+    if (!isset(FZ_LESEN[$n]) || !fz_lesen_da($n)) { http_response_code(404); exit; }
+    header('Content-Type: ' . (substr($n, -3) === '.js' ? 'text/javascript' : 'application/octet-stream'));
+    header('Cache-Control: private, max-age=2592000'); header('Content-Length: ' . filesize(FZ_ORDNER . "/lesen/$n"));
+    header("Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data:");
+    readfile(FZ_ORDNER . "/lesen/$n"); exit;
 }
 if (isset($_GET['symbol'])) {
     header('Content-Type: image/png');

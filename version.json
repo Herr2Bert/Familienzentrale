@@ -1,9 +1,10 @@
 {
- "version": "2.6",
- "sha256": "6f42d25e36dd40764da1456481cab9aab7a9708b3b0264df50503bbf3d53ab83",
+ "version": "2.7",
+ "sha256": "bccac7d562e1d65452ccf31118ad9ac6b21cd181e37c51aef88da5dbea49465f",
  "neu": [
-  "Preise von Billa und Spar kommen automatisch auf die Einkaufsliste, einmal am Tag frisch von heisse-preise.io",
-  "Beim Artikel ein anderes Produkt wählen, wenn das automatische nicht passt",
-  "Ist etwas gerade billiger geworden, steht der alte Preis dabei"
+  "Rechnungen scannen: Foto machen, Geschäft, Summe, Datum und Artikel werden gelesen",
+  "Ausgaben mit Statistik: je Monat, wer gezahlt hat, wofür und wo",
+  "Preise aus euren Rechnungen stehen auf der Einkaufsliste, auch von Hofer, Lidl und dm",
+  "Bei den automatischen Preisen geht Bio vor"
  ]
 }

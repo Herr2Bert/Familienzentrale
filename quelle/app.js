@@ -34,7 +34,7 @@ function feiertage(j){
 const feiertag=s=>feiertage(+s.slice(0,4))[s]||'';
 
 /* ---------- Daten und Abgleich ---------- */
-const SAMML=['pers','term','eink','essen','aufg','reise','pack','vorl','muell','opt'];
+const SAMML=['pers','term','eink','essen','aufg','reise','pack','vorl','muell','ausg','opt'];
 const norm=d=>{for(const c of SAMML)if(!d[c]||Array.isArray(d[c]))d[c]={};return d};
 let srv=norm(LS.g('d')||{}),q=LS.g('q')||[],D=norm({}),geladen=!!srv.rev,offline=false,laeuft=false,nochmal=false,memo={};
 function anwenden(d,o){
@@ -178,7 +178,7 @@ const mKachel=s=>{const L=muellAm(s);return L.length?`<button class="kachel mk" 
 const mDran=()=>{const s=jetzt()>='12:00'?plus(heute(),1):heute();return{s,L:muellAm(s).filter(([,m])=>!m.raus?.[s])}};
 const mHinweis=()=>{const{s,L}=mDran();return!L.length?'':`<div class="muell"><div class="ts">${L.map(([,m])=>tonne(m.f)).join('')}</div><div class="mt1"><b>${s===heute()?'Heute wird abgeholt':'Heute rausstellen'}</b><span>${esc(mNamen(L))}</span></div><button class="kn" data-a="raus" data-s="${s}">Ist draußen</button></div>`};
 const zCount=()=>{const C=countdown();return C.length?`<div class="cds">${C.map(c=>`<button class="cd" data-a="${c.a}" data-id="${c.id}" data-s="${c.s}">${c.n>1?`<b>${c.n}</b><span>Tage<br>`:`<b>${c.n?'Morgen':'Heute'}</b><span>`}${esc(c.t)}</span></button>`).join('')}</div>`:''};
-const I={reise:'<rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M9 8V5.500A1.500 1.500 0 0 1 10.500 4h3A1.500 1.500 0 0 1 15 5.500V8M8 8v12M16 8v12"/>',heute:'<path d="M4 11 12 4l8 7v9h-5.5v-6h-5v6H4z"/>',kal:'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/>',eink:'<path d="M3 9h18l-2 11H5zM8 9l3.5-6M16 9l-3.500-6"/>',essen:'<path d="M3 11h18a9 9 0 0 1-18 0zM8 7c0-2 1.500-2 1.500-4M13 7c0-2 1.500-2 1.500-4"/>',aufg:'<path d="m4 6 1.500 1.500L8.500 4.500M4 13l1.500 1.500 3-3M4 20l1.500 1.500 3-3M12 6.500h8M12 13.500h8M12 20.500h8"/>',
+const I={bon:'<path d="M6 3.500h12v17l-2.400-1.600L13.200 20.500 12 19.700l-1.200.8-2.400-1.600L6 20.500z"/><path d="M9 8h6M9 11.500h6M9 15h3.500"/>',reise:'<rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M9 8V5.500A1.500 1.500 0 0 1 10.500 4h3A1.500 1.500 0 0 1 15 5.500V8M8 8v12M16 8v12"/>',heute:'<path d="M4 11 12 4l8 7v9h-5.5v-6h-5v6H4z"/>',kal:'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/>',eink:'<path d="M3 9h18l-2 11H5zM8 9l3.5-6M16 9l-3.500-6"/>',essen:'<path d="M3 11h18a9 9 0 0 1-18 0zM8 7c0-2 1.500-2 1.500-4M13 7c0-2 1.500-2 1.500-4"/>',aufg:'<path d="m4 6 1.500 1.500L8.500 4.500M4 13l1.500 1.500 3-3M4 20l1.500 1.500 3-3M12 6.500h8M12 13.500h8M12 20.500h8"/>',
  mehr:'<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',plus:'<path d="M12 5v14M5 12h14"/>',zu:'<path d="m6 6 12 12M18 6 6 18"/>',ok:'<path d="m5 12.500 4.500 4.500L19 7.500"/>',vor:'<path d="m9 5 7 7-7 7"/>',rueck:'<path d="m15 5-7 7 7 7"/>',wdh:'<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4h-4"/>',torte:'<path d="M4 20h16v-7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2zM4 15.500c2 1.600 3.300 1.600 5.300 0 2 1.600 3.400 1.600 5.400 0 2 1.600 3.300 1.600 5.300 0M12 11V7.500M12 4.500v.01"/>',punkte:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>'};
 const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const zeichen=o=>o.e.art==='geb'?ic('torte'):o.e.w?ic('wdh'):'';
@@ -276,7 +276,7 @@ function raster(s0){
 /* Solange die Einkaufsliste offen ist, bleibt das Display an. Der Browser gibt die Sperre selbst frei, wenn die App in den Hintergrund geht. */
 let wachS=null,wachL=0;
 async function wach(){
-  const soll=sicht==='eink'&&!!tok&&!document.hidden;
+  const soll=sicht==='eink'&&eTeil==='liste'&&!!tok&&!document.hidden;
   if(!soll){const w=wachS;wachS=null;w?.release().catch(()=>{});return}
   if(wachS&&!wachS.released||wachL||!navigator.wakeLock)return;
   wachL=1;try{wachS=await navigator.wakeLock.request('screen')}catch{}wachL=0;
@@ -338,12 +338,12 @@ function angebote(){
 const AUTO={billa:'Billa',spar:'Spar'};
 let PR=LS.g('pr')||{e:{},stand:{}},prSig='',prT=0,prL=0;
 function preisHolen(){
-  if(sicht!=='eink'||!tok||!geladen||offline)return;
-  const L=Object.entries(D.eink).filter(([,e])=>e.offen).slice(0,150).map(([id,e])=>[id,e.t,e.abt||'',e.prod||{}]),s=heute()+JSON.stringify(L);
+  if(sicht!=='eink'||eTeil!=='liste'||!tok||!geladen||offline)return;
+  const bio=D.opt.bio?.aus?0:1,L=Object.entries(D.eink).filter(([,e])=>e.offen).slice(0,150).map(([id,e])=>[id,e.t,e.abt||'',e.prod||{}]),s=heute()+bio+JSON.stringify(L);
   if(!L.length||s===prSig)return;
   prSig=s;clearTimeout(prT);prT=setTimeout(async()=>{
     try{
-      const x=await api('preise',{q:L},30);PR=x;LS.s('pr',x);if(sicht==='eink')zeig();
+      const x=await api('preise',{q:L,bio},30);PR=x;LS.s('pr',x);if(sicht==='eink')zeig();
       const h=$('#prh');if(h)h.innerHTML=prodZeilen(h.dataset.id);
       if(x.holen)preisNeu();
     }catch{setTimeout(()=>{prSig=''},60000)}
@@ -355,16 +355,16 @@ async function preisNeu(jetzt){
   prL=0;prSig='';if(sicht==='eink')zeig();
 }
 const zahl2=n=>String(+n.toFixed(2)).replace('.',','),groesse=x=>x.e==='g'?x.q>=1000?zahl2(x.q/1000)+' kg':zahl2(x.q)+' g':x.e==='ml'?x.q>=1000?zahl2(x.q/1000)+' l':zahl2(x.q)+' ml':x.e==='wg'?Math.round(x.q)+' Waschgänge':x.e==='cm'?zahl2(x.q/100)+' m':Math.round(x.q)+' Stk.';
-const prodZeilen=id=>{const e=D.eink[id];return e?Object.entries(AUTO).filter(([k])=>PR.stand?.[k]).map(([k,n])=>{const x=PR.e?.[id]?.[k];return`<button type="button" class="zeile" data-d="prod" data-v="${k}"><span class="txt">${n}${x?` <b>${euro(x.p)}</b>${x.v?' statt '+euro(x.v):''} (${groesse(x)})`:''}<br><small>${x?esc(x.n):e.prod?.[k]==='-'?'Hier wird kein Preis gezeigt':'Nichts Passendes gefunden, selbst suchen'}</small></span>${ic('vor')}</button>`}).join(''):''};
+const prodZeilen=id=>{const e=D.eink[id];return e?Object.entries(AUTO).filter(([k])=>PR.stand?.[k]).map(([k,n])=>{const x=PR.e?.[id]?.[k];return`<button type="button" class="zeile" data-d="prod" data-v="${k}"><span class="txt">${n}${x?` <b>${euro(x.p)}</b>${x.v?' statt '+euro(x.v):''} (${groesse(x)})`:''}<br><small>${x?(x.nb?'Kein Bio gefunden: ':'')+esc(x.n):e.prod?.[k]==='-'?'Hier wird kein Preis gezeigt':'Nichts Passendes gefunden, selbst suchen'}</small></span>${ic('vor')}</button>`}).join(''):''};
 function prodWahl(id,k){
   const e=D.eink[id];if(!e)return;let nr=0,t;
-  const d=fenster(e.t+' bei '+AUTO[k],`<input class="feld" name="q" value="${esc(e.t)}" maxlength="80" autocomplete="off" enterkeyhint="search" aria-label="Produkt suchen" style="margin-bottom:12px"><div class="liste"><button type="button" class="zeile" data-d="nimm" data-v=""><span class="txt">Automatisch<br><small>Die günstigste passende Packung</small></span></button><button type="button" class="zeile" data-d="nimm" data-v="-"><span class="txt">Keinen Preis von ${AUTO[k]} zeigen</span></button></div><div class="liste" id="prl" style="margin-top:12px"></div>`,'',(a,f,b,d)=>{
+  const d=fenster(e.t+' bei '+AUTO[k],`<input class="feld" name="q" value="${esc(e.t)}" maxlength="80" autocomplete="off" enterkeyhint="search" aria-label="Produkt suchen" style="margin-bottom:12px"><div class="liste"><button type="button" class="zeile" data-d="nimm" data-v=""><span class="txt">Automatisch<br><small>${D.opt.bio?.aus?'Die günstigste passende Packung':'Die günstigste passende Packung in Bio'}</small></span></button><button type="button" class="zeile" data-d="nimm" data-v="-"><span class="txt">Keinen Preis von ${AUTO[k]} zeigen</span></button></div><div class="liste" id="prl" style="margin-top:12px"></div>`,'',(a,f,b,d)=>{
     if(a==='ok')return such();
     if(a==='nimm'){d.close();tu({c:'eink',id,set:{['prod.'+k]:b.dataset.v||null}})}},'dlg2');
   const f=$('form',d),such=async()=>{
     const n=++nr,q=f.elements.q.value.trim(),z=$('#prl',d);if(!q)return z.innerHTML='';
-    try{const x=await api('preissuche',{l:k,q,a:e.abt||''},30);if(n!==nr||!z.isConnected)return;
-      z.innerHTML=x.e.map(y=>`<button type="button" class="zeile" data-d="nimm" data-v="${esc(y.id)}"><span class="txt">${esc(y.n)}<br><small>${groesse(y)}</small></span><b>${euro(y.p)}</b></button>`).join('')||'<div class="leer">Nichts gefunden. Probier ein anderes Wort.</div>';
+    try{const x=await api('preissuche',{l:k,q,a:e.abt||'',bio:D.opt.bio?.aus?0:1},30);if(n!==nr||!z.isConnected)return;
+      z.innerHTML=x.e.map(y=>`<button type="button" class="zeile" data-d="nimm" data-v="${esc(y.id)}"><span class="txt">${esc(y.n)}<br><small>${groesse(y)}${y.b?', bio':''}</small></span><b>${euro(y.p)}</b></button>`).join('')||'<div class="leer">Nichts gefunden. Probier ein anderes Wort.</div>';
     }catch(y){if(n===nr&&z.isConnected)z.innerHTML=`<div class="leer">${esc(y.message)}</div>`}
   };
   f.elements.q.oninput=()=>{clearTimeout(t);t=setTimeout(such,350)};such();
@@ -372,17 +372,17 @@ function prodWahl(id,k){
 const prodStand=()=>{
   const S=Object.values(PR.stand||{}).sort(),q='<a href="https://heisse-preise.io/" target="_blank" rel="noopener noreferrer">heisse-preise.io</a>';
   if(prL)return`<p class="leise pq">Die Preise von Billa und Spar werden geholt …</p>`;
-  if(S.length){const s=S[0].replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3');return`<p class="leise pq">Preise von Billa und Spar automatisch von ${q}, Stand ${kurzD(s)}. Gezeigt wird die günstigste passende Packung. Ein anderes Produkt wählst du beim Artikel über die Menge.</p>`}
+  if(S.length){const s=S[0].replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3');return`<p class="leise pq">Preise von Billa und Spar automatisch von ${q}, Stand ${kurzD(s)}. ${D.opt.bio?.aus?'Gezeigt wird die günstigste passende Packung':'Bio geht vor, gezeigt wird die günstigste passende Packung'}. Ein anderes Produkt wählst du beim Artikel über die Menge. <button class="kn klein" data-a="bio">${D.opt.bio?.aus?'Bio zuerst vorschlagen':'Nicht nur Bio vorschlagen'}</button></p>`}
   return PR.fehler?`<p class="leise pq">Automatische Preise gibt es gerade nicht: ${esc(PR.fehler)} <button class="kn klein" data-a="preisNeu">Nochmal versuchen</button></p>`:'';
 };
 /* Preise je Geschäft: selbst eingetragen, sie bleiben am Artikel. Ein Aktionspreis gilt bis zum letzten Tag, danach wieder der normale. */
 const pk=l=>haendler(l)||slug(l),euro=n=>n.toFixed(2).replace('.',',')+' €',eTag=s=>zz(tnr(s)).replace(/^0/,'')+'.'+(+s.slice(5,7))+'.';
 const pZahl=t=>{const m=String(t).replace(/€|eur|\s/gi,'').match(/^(\d{0,4})(?:[.,](\d{1,2}|-|–))?$/i);if(!m||!(m[1]||m[2]))return NaN;return+((m[1]||'0')+'.'+(/\d/.test(m[2]||'')?m[2]:'0'))};
-const preise=(e,id)=>{const z={};if(id)for(const[k,x]of Object.entries(PR.e?.[id]||{}))if(PR.stand?.[k]&&e.prod?.[k]!=='-')z[k]={k,n:AUTO[k],p:x.p,q:x.q,e:x.e,v:x.v};for(const[k,x]of Object.entries(e.preis||{}))if(x?.p>0)z[k]={k,n:x.n,p:x.p,am:x.am};for(const[k,x]of Object.entries(e.akt||{}))if(x?.p>0&&x.bis>=heute())z[k]={k,n:x.n,p:x.p,bis:x.bis};const L=Object.values(z),je=L.every(x=>x.q>0&&x.e===L[0].e);for(const x of L)x.w=je?x.p/x.q:x.p;return L.sort((a,b)=>a.w-b.w||a.n.localeCompare(b.n,'de'))};
+const preise=(e,id)=>{const z={};if(id)for(const[k,x]of Object.entries(PR.e?.[id]||{}))if(PR.stand?.[k]&&e.prod?.[k]!=='-')z[k]={k,n:AUTO[k],p:x.p,q:x.q,e:x.e,v:x.v,b:x.b,nb:x.nb};if(id)for(const[k,x]of Object.entries(bonPreise(e,id)))if(!z[k]||x.d>=plus(heute(),-30))z[k]={k,n:x.n,p:x.p,q:x.q,e:x.e,rd:x.d};for(const[k,x]of Object.entries(e.preis||{}))if(x?.p>0&&!(z[k]?.rd>x.am))z[k]={k,n:x.n,p:x.p,am:x.am};for(const[k,x]of Object.entries(e.akt||{}))if(x?.p>0&&x.bis>=heute())z[k]={k,n:x.n,p:x.p,bis:x.bis};const L=Object.values(z),je=L.every(x=>x.q>0&&x.e===L[0].e);for(const x of L)x.w=je?x.p/x.q:x.p;return L.sort((a,b)=>(a.nb||0)-(b.nb||0)||a.w-b.w||a.n.localeCompare(b.n,'de'))};
 const pZeile=(e,id)=>{
   const P=preise(e,id);if(!P.length)return'';
-  const hier=eLaden&&P.find(x=>x.k===pk(eLaden)),L=hier?(P[0].w<hier.w?[hier,P[0]]:[hier]):P;
-  return`<span class="prs">${L.map(x=>`<span class="${P.length>1&&x.w===P[0].w?'best':''}${x.bis||x.v?' akt':''}">${esc(x.n)} ${euro(x.p)}${x.v?' statt '+euro(x.v):''}${x.q?` <span class="nw">(${groesse(x)})</span>`:''}${x.bis?`, Aktion bis ${x.bis===heute()?'heute':eTag(x.bis)}`:''}</span>`).join('')}</span>`;
+  const hier=eLaden&&P.find(x=>x.k===pk(eLaden)),L=hier?(P[0]!==hier&&P[0].w<hier.w?[hier,P[0]]:[hier]):P;
+  return`<span class="prs">${L.map(x=>`<span class="${P.length>1&&x.w===P[0].w&&!x.nb===!P[0].nb?'best':''}${x.bis||x.v?' akt':''}">${esc(x.n)} ${euro(x.p)}${x.v?' statt '+euro(x.v):''}${(y=>y.length?` <span class="nw">(${y.join(', ')})</span>`:'')([x.q?groesse(x):'',x.b?'bio':x.nb?'nicht bio':'',x.rd?'am '+eTag(x.rd):''].filter(Boolean))}${x.bis?`, Aktion bis ${x.bis===heute()?'heute':eTag(x.bis)}`:''}</span>`).join('')}</span>`;
 };
 const pLaeden=e=>{const z={};for(const n of[...(e.laden?[e.laden]:[]),...laeden().map(x=>x[0]),...Object.values(e.preis||{}).map(x=>x.n),...Object.values(e.akt||{}).map(x=>x.n),...LAEDEN])z[pk(n)]??=n;return Object.entries(z)};
 const pFelder=e=>{const P=preise(e);return`<details class="f"${P.length?' open':''}><summary>Preise selbst eintragen</summary><div class="preisl"><i></i><small>Preis</small><small>Aktion bis</small>${pLaeden(e).map(([k,n])=>{const x=P.find(y=>y.k===k);return`<b>${esc(n)}${x?.am?`<small>vom ${eTag(x.am)}</small>`:''}</b><input class="feld" data-p="${k}" data-n="${esc(n)}" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="€" aria-label="Preis bei ${esc(n)}" value="${x?euro(x.p).slice(0,-2):''}"><input class="feld" type="date" data-b="${k}" min="${heute()}" aria-label="Aktion bei ${esc(n)} bis" value="${x?.bis||''}">`}).join('')}</div></details>`};
@@ -404,12 +404,15 @@ function pLesen(f,e){
 /* Reihenfolge der Abteilungen, je Geschäft oder allgemein */
 const abtId=l=>'abt'+(l?'-'+slug(l):'');
 const abtFolge=l=>{const N=ABT.map(a=>a[0]),L=(D.opt[abtId(l)]?.l||D.opt[abtId('')]?.l||'').split('|').filter(x=>N.includes(x));return[...L,...N.filter(x=>!L.includes(x))]};
+let eTeil='liste';
+const eReiter=()=>`<div class="leiste"><div class="reiter">${[['liste','Liste'],['ausg','Ausgaben']].map(([k,t])=>`<button data-a="eTeil" data-k="${k}" aria-pressed="${eTeil===k}">${t}</button>`).join('')}</div></div>`;
 S.eink=()=>{
+  if(eTeil==='ausg')return eReiter()+ausgAnsicht();
   const E=Object.entries(D.eink),alle=E.filter(([,e])=>e.offen),offen=alle.filter(([,e])=>!eLaden||!e.laden||e.laden===eLaden),zu=E.filter(([,e])=>!e.offen).sort((a,b)=>(b[1].am||'')<(a[1].am||'')?-1:1).slice(0,30),G=laeden().filter(([l,n])=>n||l===eLaden);
   const g=abtFolge(eLaden).map(n=>[n,offen.filter(([,e])=>(e.abt||'Sonstiges')===n).sort((a,b)=>a[1].t.localeCompare(b[1].t,'de'))]).filter(x=>x[1].length);
-  return`<div class="schmal"><form class="neu" data-f="eink"><input id="einkNeu" autocomplete="off" enterkeyhint="done" placeholder="${eLaden?'Was brauchst du bei '+esc(eLaden)+'?':'z. B. 2 l Milch, Semmeln'}" aria-label="Auf die Einkaufsliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
+  return eReiter()+`<div class="schmal"><form class="neu" data-f="eink"><input id="einkNeu" autocomplete="off" enterkeyhint="done" placeholder="${eLaden?'Was brauchst du bei '+esc(eLaden)+'?':'z. B. 2 l Milch, Semmeln'}" aria-label="Auf die Einkaufsliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
   ${G.length?`<div class="filter laden" role="group" aria-label="Geschäft">${[['',alle.length],...G].map(([l,n])=>`<button data-a="laden2" data-v="${esc(l)}" aria-pressed="${eLaden===l}">${esc(l||'Alles')}<small>${n}</small></button>`).join('')}</div>`:''}
-  ${!eLaden?'<button class="kn klein" data-a="angebote" style="margin-bottom:16px">Angebote der Geschäfte</button>':haendler(eLaden)?`<div style="margin-bottom:16px">${link(HAENDLER[haendler(eLaden)],'Angebote bei '+esc(eLaden),'klein')}</div>`:''}
+  ${!eLaden?'<button class="kn klein" data-a="angebote" style="margin:0 6px 16px 0">Angebote der Geschäfte</button><button class="kn klein" data-a="bonScan" style="margin-bottom:16px">Rechnung scannen</button>':haendler(eLaden)?`<div style="margin-bottom:16px">${link(HAENDLER[haendler(eLaden)],'Angebote bei '+esc(eLaden),'klein')}</div>`:''}
   ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>{const P=preise(e,id),u=[eLaden||e.laden&&P.length===1&&P[0].k===pk(e.laden)?'':e.laden,e.notiz].filter(Boolean).join(', ');return`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}${u?`<br><small>${esc(u)}</small>`:''}${pZeile(e,id)}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`}).join('')}</div></section>`).join('')}</div>${prodStand()}${g.length>1?`<button class="kn klein" data-a="abtFolge" style="margin-bottom:24px">Reihenfolge der Abteilungen${eLaden?' bei '+esc(eLaden):''}</button>`:''}`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">${eLaden?'Bei '+esc(eLaden)+' ist nichts mehr zu holen.':'Die Einkaufsliste ist leer.'}</div></div>`}
   ${zu.length?`<section><h2 style="margin-bottom:9px">Wieder auf die Liste</h2><div class="wahl">${zu.map(([id,e])=>`<button data-a="wieder" data-id="${id}">${esc(e.t)}</button>`).join('')}</div></section>`:''}`;
 };
@@ -1027,6 +1030,7 @@ function persForm(id){
 }
 
 /* ---------- Klicks ---------- */
+/*@@MODULE@@*/
 const A={...reiseKlicks,updSehen:()=>{upd=null;zeig();updSehen()},updHolen:(b,k)=>updTun('holen',k),
   updZurueck:async(b,k)=>{if(await frage('Vorige Version zurückholen?','Eure Einträge bleiben erhalten. Neue Funktionen sind dann vorerst weg.','Zurückholen'))updTun('zurueck',$('[data-a=updZurueck]')||k)},gNeu:b=>gForm(b.p??null,b.v||''),gKonto:()=>gKontoForm(null,''),ghNeu:()=>ghForm(),
   gWeg:async b=>{const g=gListe.find(x=>x.id===b.id);if(!await frage('Verbindung trennen?','Die Termine aus '+(g?.n||'diesem Kalender')+' verschwinden aus der Familienzentrale. In Google bleibt alles, wie es ist.'+(g?.w?' Auch eure Termine, die schon dort stehen.':''),'Trennen',1))return;try{gListe=(await api('google',{was:'weg',id:b.id})).liste;zeig();extern()}catch(e){toast(e.message)}},
@@ -1035,7 +1039,7 @@ const A={...reiseKlicks,updSehen:()=>{upd=null;zeig();updSehen()},updHolen:(b,k)
   fahrer:b=>fahrerWahl(b.id,b.s,b.k),aufg:b=>aufgForm(b.id,b.s?{d:b.s}:{}),planen:b=>planen(b.id),aufgArt:b=>{aufgArt=b.k;LS.s('aufgArt',b.k);zeig()},wBl:b=>{wAb=+b.n?plus(wAb,+b.n):heute();zeig()},essen:b=>essenForm(b.s,b.k),pers:b=>persForm(b.id),
   haken:b=>{const a=D.aufg[b.id];if(!a)return;tu({c:'aufg',id:b.id,set:a.w?{['e.'+b.s]:a.e?.[b.s]?null:1}:{fertig:a.fertig?null:heute()}})},
   kauf:b=>{const e=D.eink[b.id];if(!e)return;const m=e.menge||null;tu({c:'eink',id:b.id,set:{offen:null,menge:null,am:new Date().toISOString()}});toast(e.t+' gekauft',()=>tu({c:'eink',id:b.id,set:{offen:1,menge:m}}))},
-  laden2:b=>{eLaden=b.v;zeig()},abtFolge:()=>abtForm(),angebote:()=>angebote(),preisNeu:()=>preisNeu(1),muell:b=>muellForm(b.id),
+  laden2:b=>{eLaden=b.v;zeig()},abtFolge:()=>abtForm(),angebote:()=>angebote(),preisNeu:()=>preisNeu(1),bio:()=>tu({c:'opt',id:'bio',neu:1,set:{aus:D.opt.bio?.aus?null:1}}),eTeil:b=>{eTeil=b.k;zeig();scrollTo(0,0)},bonScan:()=>bonScan(),ausgNeu:()=>ausgForm(),ausg:b=>ausgForm(b.id),ausgWer:b=>{aWer=b.v;zeig()},ausgMon:b=>{const m=b.s||monPlus(aMon,+b.n);if(m.slice(0,7)<=heute().slice(0,7))aMon=m;zeig()},muell:b=>muellForm(b.id),
   raus:b=>{const L=muellAm(b.s).filter(([,m])=>!m.raus?.[b.s]),o=v=>L.map(([id])=>({c:'muell',id,set:{['raus.'+b.s]:v}}));tu(o(1));toast(mNamen(L)+(L.length===1?' ist draußen':' sind draußen'),()=>tu(o(null)))},
   muellDatei:()=>{const i=$('#mdatei');i.onchange=()=>{const f=i.files[0];i.value='';if(f)muellDatei(f)};i.click()},
   wieder:b=>tu({c:'eink',id:b.id,set:{offen:1,am:new Date().toISOString()}}),einkEdit:b=>einkEdit(b.id),

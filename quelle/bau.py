@@ -16,7 +16,7 @@ pers=json.load(open('personen.json'))
 php='['+','.join("['%s','%s',%s]"%(n,c,'true' if x else 'false') for n,c,x in pers)+']'
 s=open('server.php').read().replace('@@PERSONEN@@',php).replace('@@ICON512@@',icon(512)).replace('@@ICON192@@',icon(192))
 css=open('stil.css').read().replace('@@FONT@@',base64.b64encode(open(fp,'rb').read()).decode())
-js=open('app.js').read()
+js=open('app.js').read().replace('/*@@MODULE@@*/',open('bon.js').read()+open('ausgaben.js').read())
 assert '<?' not in css+js and '</script' not in js
 html=f'''<!DOCTYPE html>
 <html lang="de-AT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#eaf0f4"><meta name="robots" content="noindex"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Familie">
