@@ -232,6 +232,11 @@ function fz_aufraeumen(array &$d): void {
         foreach ($m[$k] ?? [] as $t => $_) if ($t < $alt) unset($d['muell'][$id][$k][$t]);
         if (isset($d['muell'][$id][$k]) && !$d['muell'][$id][$k]) unset($d['muell'][$id][$k]);
     }
+    $vorbei = fz_tag(date('Y-m-d'), -3);
+    foreach ($d['eink'] ?? [] as $id => $e) foreach (is_array($e['akt'] ?? null) ? $e['akt'] : [] as $k => $x) if ((string) ($x['bis'] ?? '') < $vorbei) {
+        unset($d['eink'][$id]['akt'][$k]);
+        if (!$d['eink'][$id]['akt']) unset($d['eink'][$id]['akt']);
+    }
     $zu = array_filter($d['eink'] ?? [], fn($e) => empty($e['offen']));
     if (count($zu) > 400) {
         uasort($zu, fn($a, $b) => strcmp((string) ($a['am'] ?? ''), (string) ($b['am'] ?? '')));

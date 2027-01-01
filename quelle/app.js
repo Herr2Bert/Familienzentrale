@@ -325,14 +325,40 @@ const abtVon=t=>(ABT.find(([,r])=>r.test(' '+t.toLowerCase()+' '))||ABT.at(-1))[
 let eLaden='';
 const LAEDEN=['Billa','Hofer','Spar','Lidl','dm'];
 const laeden=()=>{const z={};for(const e of Object.values(D.eink))if(e.laden)z[e.laden]=(z[e.laden]||0)+(e.offen?1:0);return Object.entries(z).sort((a,b)=>a[0].localeCompare(b[0],'de'))};
-/* Angebote: nur Links auf die Händlerseiten von wogibtswas.at, gelesen wird dort nichts */
-const WGW='https://www.wogibtswas.at/',HAENDLER={billa:'73282-billa','billa-plus':'73375-billa-plus',bipa:'72743-bipa',dm:'73424-dm',hofer:'72982-hofer',lidl:'73217-lidl',penny:'72742-penny',spar:'72819-spar'},HNAME={billa:'Billa','billa-plus':'Billa Plus',bipa:'Bipa',dm:'dm',hofer:'Hofer',lidl:'Lidl',penny:'Penny',spar:'Spar'};
+/* Angebote: nur Links auf die Aktionsseiten der Geschäfte, gelesen wird dort nichts */
+const HAENDLER={billa:'https://www.billa.at/unsere-aktionen/aktionen','billa-plus':'https://www.billa.at/unsere-aktionen/aktionen',bipa:'https://www.bipa.at/cp/aktionen',dm:'https://www.dm.at/dm-journal-447278',hofer:'https://www.hofer.at/flugblatt/tiefpreis-aktionen',lidl:'https://www.lidl.at/c/flugblatt/s10012330',penny:'https://www.penny.at/angebote',spar:'https://www.spar.at/aktionen'},HNAME={billa:'Billa','billa-plus':'Billa Plus',bipa:'Bipa',dm:'dm',hofer:'Hofer',lidl:'Lidl',penny:'Penny',spar:'Spar'};
 const haendler=l=>{const k=slug(l||'').replace(/^dm-drogerie-?markt$/,'dm').replace(/^(billa-plus|billa|bipa|dm|hofer|lidl|penny|spar)-(markt|supermarkt|filiale)$/,'$1');return Object.hasOwn(HAENDLER,k)?k:''};
-const wgwSuche=t=>WGW+'ta/'+encodeURIComponent(t.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFD').replace(/[^a-z0-9]+/g,' ').trim().replace(/ /g,'-'));
+const wgwSuche=t=>'https://www.wogibtswas.at/ta/'+encodeURIComponent(t.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFD').replace(/[^a-z0-9]+/g,' ').trim().replace(/ /g,'-'));
 const link=(u,t,k='')=>`<a class="kn ${k}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
 function angebote(){
-  const eigene=laeden().map(x=>haendler(x[0])).filter(Boolean),L=[...new Set([...eigene,...Object.keys(HAENDLER)])];
-  fenster('Angebote',`<p class="leise" style="margin-bottom:14px">Flugblatt und Angebote öffnen sich auf wogibtswas.at.</p><div class="angeb">${L.map(k=>link(WGW+'h/'+HAENDLER[k],HNAME[k])).join('')}</div>`,'<button class="kn haupt">Fertig</button>',(a,f,b,d)=>d.close());
+  const eigene=laeden().map(x=>haendler(x[0])).filter(Boolean),L=[...new Set([...eigene,...Object.keys(HAENDLER)])].filter((k,i,A)=>A.findIndex(x=>HAENDLER[x]===HAENDLER[k])===i);
+  fenster('Angebote',`<p class="leise" style="margin-bottom:14px">Öffnet die Aktionsseite des Geschäfts.</p><div class="angeb">${L.map(k=>link(HAENDLER[k],HNAME[k])).join('')}</div>`,'<button class="kn haupt">Fertig</button>',(a,f,b,d)=>d.close());
+}
+/* Preise je Geschäft: selbst eingetragen, sie bleiben am Artikel. Ein Aktionspreis gilt bis zum letzten Tag, danach wieder der normale. */
+const pk=l=>haendler(l)||slug(l),euro=n=>n.toFixed(2).replace('.',',')+' €',eTag=s=>zz(tnr(s)).replace(/^0/,'')+'.'+(+s.slice(5,7))+'.';
+const pZahl=t=>{const m=String(t).replace(/€|eur|\s/gi,'').match(/^(\d{0,4})(?:[.,](\d{1,2}|-|–))?$/i);if(!m||!(m[1]||m[2]))return NaN;return+((m[1]||'0')+'.'+(/\d/.test(m[2]||'')?m[2]:'0'))};
+const preise=e=>{const z={};for(const[k,x]of Object.entries(e.preis||{}))if(x?.p>0)z[k]={k,n:x.n,p:x.p,am:x.am};for(const[k,x]of Object.entries(e.akt||{}))if(x?.p>0&&x.bis>=heute())z[k]={k,n:x.n,p:x.p,bis:x.bis};return Object.values(z).sort((a,b)=>a.p-b.p||a.n.localeCompare(b.n,'de'))};
+const pZeile=e=>{
+  const P=preise(e);if(!P.length)return'';
+  const hier=eLaden&&P.find(x=>x.k===pk(eLaden)),L=hier?(P[0].p<hier.p?[hier,P[0]]:[hier]):P;
+  return`<span class="prs">${L.map(x=>`<span class="${P.length>1&&x.p===P[0].p?'best':''}${x.bis?' akt':''}">${esc(x.n)} ${euro(x.p)}${x.bis?`, Aktion bis ${x.bis===heute()?'heute':eTag(x.bis)}`:''}</span>`).join('')}</span>`;
+};
+const pLaeden=e=>{const z={};for(const n of[...(e.laden?[e.laden]:[]),...laeden().map(x=>x[0]),...Object.values(e.preis||{}).map(x=>x.n),...Object.values(e.akt||{}).map(x=>x.n),...LAEDEN])z[pk(n)]??=n;return Object.entries(z)};
+const pFelder=e=>{const P=preise(e);return`<div class="f"><span>Preise</span><div class="preisl"><i></i><small>Preis</small><small>Aktion bis</small>${pLaeden(e).map(([k,n])=>{const x=P.find(y=>y.k===k);return`<b>${esc(n)}${x?.am?`<small>vom ${eTag(x.am)}</small>`:''}</b><input class="feld" data-p="${k}" data-n="${esc(n)}" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="€" aria-label="Preis bei ${esc(n)}" value="${x?euro(x.p).slice(0,-2):''}"><input class="feld" type="date" data-b="${k}" min="${heute()}" aria-label="Aktion bei ${esc(n)} bis" value="${x?.bis||''}">`}).join('')}</div></div>`};
+function pLesen(f,e){
+  const s={},alt=preise(e);
+  for(const i of $$('[data-p]',f)){
+    const k=i.dataset.p,n=i.dataset.n,b=$(`[data-b="${k}"]`,f),x=alt.find(y=>y.k===k),t=i.value.trim(),p=t?pZahl(t):0,bis=b.value;
+    i.setCustomValidity('');b.setCustomValidity('');
+    if(t&&!(p>0)){i.setCustomValidity('Bitte einen Preis wie 2,99 eintragen.');i.reportValidity();return null}
+    if(!p&&bis&&!x?.bis){i.setCustomValidity('Hier fehlt noch der Aktionspreis.');i.reportValidity();return null}
+    if(p===(x?.p||0)&&bis===(x?.bis||''))continue;
+    if(bis&&p&&bis<heute()){b.setCustomValidity('Dieser Tag ist schon vorbei.');b.reportValidity();return null}
+    if(!p){s['akt.'+k]=null;if(!x?.bis)s['preis.'+k]=null}
+    else if(bis)s['akt.'+k]={p,n,bis};
+    else{s['akt.'+k]=null;if(!(x?.bis&&p===x.p&&e.preis?.[k]))s['preis.'+k]={p,n,am:heute()}}
+  }
+  return s;
 }
 /* Reihenfolge der Abteilungen, je Geschäft oder allgemein */
 const abtId=l=>'abt'+(l?'-'+slug(l):'');
@@ -342,8 +368,8 @@ S.eink=()=>{
   const g=abtFolge(eLaden).map(n=>[n,offen.filter(([,e])=>(e.abt||'Sonstiges')===n).sort((a,b)=>a[1].t.localeCompare(b[1].t,'de'))]).filter(x=>x[1].length);
   return`<div class="schmal"><form class="neu" data-f="eink"><input id="einkNeu" autocomplete="off" enterkeyhint="done" placeholder="${eLaden?'Was brauchst du bei '+esc(eLaden)+'?':'z. B. 2 l Milch, Semmeln'}" aria-label="Auf die Einkaufsliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
   ${G.length?`<div class="filter laden" role="group" aria-label="Geschäft">${[['',alle.length],...G].map(([l,n])=>`<button data-a="laden2" data-v="${esc(l)}" aria-pressed="${eLaden===l}">${esc(l||'Alles')}<small>${n}</small></button>`).join('')}</div>`:''}
-  ${!eLaden?'<button class="kn klein" data-a="angebote" style="margin-bottom:16px">Angebote der Geschäfte</button>':haendler(eLaden)?`<div style="margin-bottom:16px">${link(WGW+'h/'+HAENDLER[haendler(eLaden)],'Angebote bei '+esc(eLaden),'klein')}</div>`:''}
-  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>{const u=[eLaden?'':e.laden,e.notiz].filter(Boolean).join(', ');return`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}${u?`<br><small>${esc(u)}</small>`:''}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`}).join('')}</div></section>`).join('')}</div>${g.length>1?`<button class="kn klein" data-a="abtFolge" style="margin-bottom:24px">Reihenfolge der Abteilungen${eLaden?' bei '+esc(eLaden):''}</button>`:''}`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">${eLaden?'Bei '+esc(eLaden)+' ist nichts mehr zu holen.':'Die Einkaufsliste ist leer.'}</div></div>`}
+  ${!eLaden?'<button class="kn klein" data-a="angebote" style="margin-bottom:16px">Angebote der Geschäfte</button>':haendler(eLaden)?`<div style="margin-bottom:16px">${link(HAENDLER[haendler(eLaden)],'Angebote bei '+esc(eLaden),'klein')}</div>`:''}
+  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>{const P=preise(e),u=[eLaden||e.laden&&P.length===1&&P[0].k===pk(e.laden)?'':e.laden,e.notiz].filter(Boolean).join(', ');return`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}${u?`<br><small>${esc(u)}</small>`:''}${pZeile(e)}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`}).join('')}</div></section>`).join('')}</div>${g.length>1?`<button class="kn klein" data-a="abtFolge" style="margin-bottom:24px">Reihenfolge der Abteilungen${eLaden?' bei '+esc(eLaden):''}</button>`:''}`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">${eLaden?'Bei '+esc(eLaden)+' ist nichts mehr zu holen.':'Die Einkaufsliste ist leer.'}</div></div>`}
   ${zu.length?`<section><h2 style="margin-bottom:9px">Wieder auf die Liste</h2><div class="wahl">${zu.map(([id,e])=>`<button data-a="wieder" data-id="${id}">${esc(e.t)}</button>`).join('')}</div></section>`:''}`;
 };
 S.essen=()=>{
@@ -828,7 +854,7 @@ function einkaufen(text){
 function einkEdit(id){
   const e=D.eink[id];if(!e)return;
   const zeigE=f=>{const v=f.elements.menge.value.trim(),m=v&&mTeile(v);$$('[data-d=einheit]',f).forEach(x=>x.setAttribute('aria-pressed',!!m&&m.e===EINH[x.dataset.v]));$('[data-d=minus]',f).disabled=!m;$('[data-d=plus]',f).disabled=!!v&&!m};
-  const d=fenster(e.t,`<div class="f"><span>Menge</span><div class="stufe"><button type="button" class="kn" data-d="minus" aria-label="Weniger">−</button><input class="feld" name="menge" maxlength="40" autocomplete="off" aria-label="Menge" placeholder="keine" value="${esc(e.menge?mText(e.menge):'')}"><button type="button" class="kn" data-d="plus" aria-label="Mehr">+</button></div><div class="wahl neutral">${EINH.map((x,i)=>`<button type="button" data-d="einheit" data-v="${i}" aria-pressed="false">${x[0]==='Stk.'?'Stück':x[0]}</button>`).join('')}</div></div><div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label></div><div class="f"><span>Geschäft</span><div class="wahl neutral" data-w="laden">${['',...new Set([...laeden().map(x=>x[0]),...LAEDEN])].map(l=>`<button type="button" data-d="laden" data-v="${esc(l)}" aria-pressed="${(e.laden||'')===l}">${esc(l||'Egal')}</button>`).join('')}</div><input class="feld" name="laden" maxlength="30" autocomplete="off" aria-label="Anderes Geschäft" placeholder="Anderes Geschäft" style="margin-top:8px"></div><label class="f"><span>Notiz</span><input class="feld" name="notiz" maxlength="120" autocomplete="off" placeholder="z. B. die im blauen Packerl" value="${esc(e.notiz)}"></label>${link(wgwSuche(e.t),'Auf wogibtswas.at nach Angeboten suchen','klein')}`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
+  const d=fenster(e.t,`<div class="f"><span>Menge</span><div class="stufe"><button type="button" class="kn" data-d="minus" aria-label="Weniger">−</button><input class="feld" name="menge" maxlength="40" autocomplete="off" aria-label="Menge" placeholder="keine" value="${esc(e.menge?mText(e.menge):'')}"><button type="button" class="kn" data-d="plus" aria-label="Mehr">+</button></div><div class="wahl neutral">${EINH.map((x,i)=>`<button type="button" data-d="einheit" data-v="${i}" aria-pressed="false">${x[0]==='Stk.'?'Stück':x[0]}</button>`).join('')}</div></div><div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label></div><div class="f"><span>Geschäft</span><div class="wahl neutral" data-w="laden">${['',...new Set([...laeden().map(x=>x[0]),...LAEDEN])].map(l=>`<button type="button" data-d="laden" data-v="${esc(l)}" aria-pressed="${(e.laden||'')===l}">${esc(l||'Egal')}</button>`).join('')}</div><input class="feld" name="laden" maxlength="30" autocomplete="off" aria-label="Anderes Geschäft" placeholder="Anderes Geschäft" style="margin-top:8px"></div>${pFelder(e)}<label class="f"><span>Notiz</span><input class="feld" name="notiz" maxlength="120" autocomplete="off" placeholder="z. B. die im blauen Packerl" value="${esc(e.notiz)}"></label>${link(wgwSuche(e.t),'Auf wogibtswas.at nach Angeboten suchen','klein')}`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
     const i=f.elements.menge,m=mTeile(i.value);
     if(a==='plus'||a==='minus'){
       if(!m){if(a==='plus'&&!i.value.trim())i.value=mBau(1,EINH[0]);return zeigE(f)}
@@ -836,8 +862,8 @@ function einkEdit(id){
     if(a==='einheit'){const x=EINH[b.dataset.v],alt=m?.e,gr=y=>y[2]>=5;i.value=mBau(m&&!!alt&&gr(alt)===gr(x)?m.n:m&&!gr(x)&&!(alt&&gr(alt))?m.n:gr(x)?({dag:10,g:250,ml:250})[x[0]]:1,x);return zeigE(f)}
     if(a==='laden'){$$('[data-d=laden]',f).forEach(x=>x.setAttribute('aria-pressed',x===b));f.elements.laden.value=''}
     if(a==='weg'){d.close();loeschen('eink',id,e.t+' gelöscht')}
-    if(a==='ok'){const t=f.elements.t.value.trim();if(!t)return;d.close();tu({c:'eink',id,set:setzen(e,{t,menge:mText(i.value.trim()),abt:f.elements.abt.value,laden:f.elements.laden.value.trim()||gewaehlt(f,'laden')[0]||'',notiz:f.elements.notiz.value.trim()})})}});
-  const f=$('form',d);f.elements.menge.oninput=()=>zeigE(f);zeigE(f);
+    if(a==='ok'){const t=f.elements.t.value.trim();if(!t)return;const pr=pLesen(f,e);if(!pr)return;d.close();tu({c:'eink',id,set:{...pr,...setzen(e,{t,menge:mText(i.value.trim()),abt:f.elements.abt.value,laden:f.elements.laden.value.trim()||gewaehlt(f,'laden')[0]||'',notiz:f.elements.notiz.value.trim()})}})}});
+  const f=$('form',d);f.addEventListener('input',x=>{if(x.target.setCustomValidity)$$('[data-p],[data-b]',f).forEach(y=>y.setCustomValidity(''))});f.elements.menge.oninput=()=>zeigE(f);zeigE(f);
 }
 function abtForm(l=eLaden){
   let L=abtFolge(l);

@@ -1,8 +1,9 @@
 {
- "version": "2.4",
- "sha256": "7a18da6adf3d459245a8b7087fa650a80e2c07836d074e0c021eed4e2fbdc781",
+ "version": "2.5",
+ "sha256": "05b40671481b6f2ae065173c84368966f0b41704a6f36b8c672dee531091ed27",
  "neu": [
-  "Angebote: Flugblatt und Angebote der Geschäfte mit einem Tipp auf wogibtswas.at öffnen",
-  "Zu jedem Artikel auf der Einkaufsliste nach Angeboten suchen"
+  "Preise: bei jedem Artikel eintragen, was er in welchem Geschäft kostet. Das günstigste ist hervorgehoben",
+  "Aktionspreise mit letztem Tag, danach gilt wieder der normale Preis",
+  "Angebote öffnen direkt die Aktionsseite von Billa, Hofer, Spar, Lidl, dm, Penny und Bipa"
  ]
 }
