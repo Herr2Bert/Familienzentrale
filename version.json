@@ -1,7 +1,9 @@
 {
- "version": "2.2",
- "sha256": "ef0b8647d51f3fc27fa220183bd8248b9bb8f6e99c37a7eabe36dc5c85c37c5a",
+ "version": "2.3",
+ "sha256": "fc4da89be2987270895603e5956c308c23241c2c3d5fcda406890424b1fe4979",
  "neu": [
-  "Das Display bleibt an, solange die Einkaufsliste offen ist"
+  "Müllabfuhr: Am Vortag steht auf der Startseite, welche Tonne hinausgehört",
+  "Countdown für Urlaube und besondere Termine",
+  "Einkauf nach Geschäft, mit Notiz und eigener Reihenfolge der Abteilungen"
  ]
 }

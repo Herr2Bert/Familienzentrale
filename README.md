@@ -1,6 +1,6 @@
 # Familienzentrale
 
-Eine Web-App für die Familie in einer einzigen PHP-Datei: Kalender mit einer Spalte pro Person, Bringen und Holen, Einkaufsliste, Essensplan, Aufgaben, Packlisten und Google Kalender.
+Eine Web-App für die Familie in einer einzigen PHP-Datei: Kalender, Bringen und Holen, Einkaufsliste nach Geschäft, Essensplan, Aufgaben, Packlisten, Müllabfuhr und Google Kalender.
 
 Hier liegt nur der Programmcode. Alle Einträge bleiben auf dem eigenen Server im Ordner `daten`.
 

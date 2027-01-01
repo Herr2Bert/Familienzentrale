@@ -34,7 +34,7 @@ function feiertage(j){
 const feiertag=s=>feiertage(+s.slice(0,4))[s]||'';
 
 /* ---------- Daten und Abgleich ---------- */
-const SAMML=['pers','term','eink','essen','aufg','reise','pack','vorl'];
+const SAMML=['pers','term','eink','essen','aufg','reise','pack','vorl','muell','opt'];
 const norm=d=>{for(const c of SAMML)if(!d[c]||Array.isArray(d[c]))d[c]={};return d};
 let srv=norm(LS.g('d')||{}),q=LS.g('q')||[],D=norm({}),geladen=!!srv.rev,offline=false,laeuft=false,nochmal=false,memo={};
 function anwenden(d,o){
@@ -157,7 +157,27 @@ const plusStd=t=>+t.slice(0,2)>22?'23:59':zz(+t.slice(0,2)+1)+t.slice(2);
 const fahrer=(o,k)=>o.e.f?.[o.s]?.[k]??o.e[k]??'';
 const passt=p=>!filter||!p?.length||p.includes(filter);
 
+/* Müllabfuhr: iv = alle so viele Wochen ab d, x = zusätzliche Tage, ex = ausgefallene, raus = steht schon draußen */
+const MART=[['Restmüll','#6b7683'],['Altpapier','#e0604f'],['Gelber Sack','#f2c02e'],['Biomüll','#9a6a3c'],['Altglas','#4f9d6b'],['Metall','#5b8fc4']];
+const mFarbe=t=>(MART.find((_,i)=>[/rest|haus/i,/papier|karton/i,/gelb|plastik|leicht|lvp/i,/bio|grün|garten/i,/glas/i,/metall|dosen|alt(eisen|metall)/i][i].test(t))||MART[0])[1];
+const holt=(m,s)=>!!m.x?.[s]||!!m.iv&&!!m.d&&s>=m.d&&diff(m.d,s)%(7*m.iv)===0&&!m.ex?.[s];
+const muellAm=s=>{const k='m'+s;return memo[k]||(memo[k]=Object.entries(D.muell).filter(([,m])=>holt(m,s)).sort((a,b)=>a[1].t.localeCompare(b[1].t,'de')))};
+const mTage=(m,n,ab=heute())=>{const r=[];for(let i=0;i<400&&r.length<n;i++){const s=plus(ab,i);if(holt(m,s))r.push(s)}return r};
+const mNamen=L=>L.map(([,m])=>m.t).join(', ');
+/* Countdown: Urlaube und Termine mit Haken, der nächste zuerst */
+function countdown(){
+  const h=heute(),r=reisen().filter(([,x])=>x.d&&x.d>=h&&diff(h,x.d)<=150).map(([id,x])=>({n:diff(h,x.d),t:rTitel(x),a:'reise',id,s:''}));
+  for(const[id,e]of Object.entries(D.term)){if(!e.cd)continue;for(let i=0;i<=400;i++){const s=plus(h,i);if(beginnt(e,s)){r.push({n:i,t:titel({e,s}),a:'term',id,s});break}if(!e.w&&s>e.d)break}}
+  return r.sort((a,b)=>a.n-b.n).slice(0,4);
+}
+
 /* ---------- Bausteine ---------- */
+const tonne=f=>`<svg class="tn" viewBox="0 0 24 24" aria-hidden="true" style="color:${esc(f)}"><path d="M5.200 8.500h13.600l-1.300 12a1.500 1.500 0 0 1-1.500 1.300H8a1.500 1.500 0 0 1-1.500-1.300zM3.500 4.800h17v2.400h-17zM9 2.500h6v1.500H9z"/></svg>`;
+const mKachel=s=>{const L=muellAm(s);return L.length?`<button class="kachel mk" data-a="muell" data-id="${L[0][0]}" aria-label="Müllabfuhr: ${esc(mNamen(L))}">${L.map(([,m])=>tonne(m.f)).join('')}<span>${esc(mNamen(L))}</span></button>`:''};
+/* Am Vortag ab Mittag und am Abholtag bis Mittag, bis jemand „Ist draußen“ tippt */
+const mDran=()=>{const s=jetzt()>='12:00'?plus(heute(),1):heute();return{s,L:muellAm(s).filter(([,m])=>!m.raus?.[s])}};
+const mHinweis=()=>{const{s,L}=mDran();return!L.length?'':`<div class="muell"><div class="ts">${L.map(([,m])=>tonne(m.f)).join('')}</div><div class="mt1"><b>${s===heute()?'Heute wird abgeholt':'Heute rausstellen'}</b><span>${esc(mNamen(L))}</span></div><button class="kn" data-a="raus" data-s="${s}">Ist draußen</button></div>`};
+const zCount=()=>{const C=countdown();return C.length?`<div class="cds">${C.map(c=>`<button class="cd" data-a="${c.a}" data-id="${c.id}" data-s="${c.s}">${c.n>1?`<b>${c.n}</b><span>Tage<br>`:`<b>${c.n?'Morgen':'Heute'}</b><span>`}${esc(c.t)}</span></button>`).join('')}</div>`:''};
 const I={reise:'<rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M9 8V5.500A1.500 1.500 0 0 1 10.500 4h3A1.500 1.500 0 0 1 15 5.500V8M8 8v12M16 8v12"/>',heute:'<path d="M4 11 12 4l8 7v9h-5.5v-6h-5v6H4z"/>',kal:'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/>',eink:'<path d="M3 9h18l-2 11H5zM8 9l3.5-6M16 9l-3.500-6"/>',essen:'<path d="M3 11h18a9 9 0 0 1-18 0zM8 7c0-2 1.500-2 1.500-4M13 7c0-2 1.500-2 1.500-4"/>',aufg:'<path d="m4 6 1.500 1.500L8.500 4.500M4 13l1.500 1.500 3-3M4 20l1.500 1.500 3-3M12 6.500h8M12 13.500h8M12 20.500h8"/>',
  mehr:'<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',plus:'<path d="M12 5v14M5 12h14"/>',zu:'<path d="m6 6 12 12M18 6 6 18"/>',ok:'<path d="m5 12.500 4.500 4.500L19 7.500"/>',vor:'<path d="m9 5 7 7-7 7"/>',rueck:'<path d="m15 5-7 7 7 7"/>',wdh:'<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4h-4"/>',torte:'<path d="M4 20h16v-7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2zM4 15.500c2 1.600 3.300 1.600 5.300 0 2 1.600 3.400 1.600 5.400 0 2 1.600 3.300 1.600 5.300 0M12 11V7.500M12 4.500v.01"/>',punkte:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>'};
 const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
@@ -196,6 +216,7 @@ S.heute=()=>{
   const a=aufgAm(h),am=aufgAm(m);
   const neuT=`<button class="kn klein" data-a="neuT" data-s="${h}">${ic('plus')}Termin</button>`;
   const links=`<div class="datum"><div class="schild"><b>${tnr(h)}</b><span>${MON[mnr(h)]}</span></div><div><h1>${TAGE[wtag(h)]}</h1><div class="leise">${esc(tagInfo(h))}</div><div class="uhr" id="uhr">${jetzt()}</div></div></div>
+  ${mHinweis()}${zCount()}
   <section><div class="kopfz"><h2>Heute</h2>${neuT}</div><div class="liste">${t.map(zTermin).join('')||'<div class="leer">Heute steht nichts im Kalender.</div>'}</div></section>
   ${f.length?`<section><div class="kopfz"><h2>Bringen und holen</h2></div><div class="liste">${f.map(zFahrt).join('')}</div></section>`:''}
   ${baldReisen().length?`<section><div class="kopfz"><h2>Urlaub</h2></div><div class="liste">${baldReisen().map(zReise).join('')}</div></section>`:''}
@@ -212,7 +233,7 @@ function wochenliste(s0){
   let r='';
   for(let i=0;i<7;i++){
     const s=plus(s0,i),w=wtag(s),ft=feiertag(s),K=termine(s).map(kachel).join('')+aufgF(s).map(kachelA).join(''),fe=tag(s).filter(o=>o.e.art==='ferien'&&(!i||o.s===s)).map(o=>o.e.t+(o.e.bis?' bis '+kurzD(o.e.bis):''));
-    r+=`<div class="wz${s===heute()?' heute':''}${!w||w===6||ft?' we':''}"><button class="wt2" data-a="neuT" data-s="${s}" aria-label="Termin am ${langD(s)} eintragen"><b>${KT[w]}</b><span>${tnr(s)}</span></button><div class="wk" data-a="neuT" data-s="${s}">${ft||fe.length?`<div class="frei2">${esc([ft,...fe].filter(Boolean).join(', '))}</div>`:''}${K}</div></div>`;
+    r+=`<div class="wz${s===heute()?' heute':''}${!w||w===6||ft?' we':''}"><button class="wt2" data-a="neuT" data-s="${s}" aria-label="Termin am ${langD(s)} eintragen"><b>${KT[w]}</b><span>${tnr(s)}</span></button><div class="wk" data-a="neuT" data-s="${s}">${ft||fe.length?`<div class="frei2">${esc([ft,...fe].filter(Boolean).join(', '))}</div>`:''}${K}${filter?'':mKachel(s)}</div></div>`;
   }
   return`<div class="woche">${r}<div class="legende">${leute().map(p=>`<span><i style="--f:${stark(p.f)}"></i>${esc(p.n)}</span>`).join('')}<span><i style="--f:${stark('')}"></i>Alle</span></div></div>`;
 }
@@ -229,12 +250,13 @@ function raster(s0){
       }else{const k=o.id+o.s;if(B[k])B[k].n++;else Z.push(B[k]={o,i,n:1})}
     }
     for(const a of aufgF(s))Z.push({a,i,n:1});
+    if(!filter&&muellAm(s).length)Z.push({m:mKachel(s),i,n:1});
   }
   // Ganztägiges in möglichst wenige Zeilen legen, Langes zuerst
-  const voll=[];Z.sort((x,y)=>(x.o?.e.art==='ferien'?0:x.a?2:1)-(y.o?.e.art==='ferien'?0:y.a?2:1)||x.i-y.i||y.n-x.n);
+  const voll=[];Z.sort((x,y)=>(x.o?.e.art==='ferien'?0:x.m?3:x.a?2:1)-(y.o?.e.art==='ferien'?0:y.m?3:y.a?2:1)||x.i-y.i||y.n-x.n);
   const band=Z.map(z=>{let r=0;while(voll[r]?.slice(z.i,z.i+z.n).some(Boolean))r++;voll[r]=voll[r]||Array(7).fill(0);voll[r].fill(1,z.i,z.i+z.n);
     const w=`grid-column:${z.i+2}/span ${z.n};grid-row:${r+2}`;
-    return z.a?kachelA(z.a).replace('style="',`style="${w};`):z.o.e.art==='ferien'?`<button class="ferien2" style="${w}" data-a="term" data-id="${z.o.id}" data-s="${z.o.s}">${esc(z.o.e.t)}</button>`:kachel(z.o).replace('style="',`style="${w};`)}).join('');
+    return z.m?z.m.replace('class=',`style="${w}" class=`):z.a?kachelA(z.a).replace('style="',`style="${w};`):z.o.e.art==='ferien'?`<button class="ferien2" style="${w}" data-a="term" data-id="${z.o.id}" data-s="${z.o.s}">${esc(z.o.e.t)}</button>`:kachel(z.o).replace('style="',`style="${w};`)}).join('');
   const N=h1-h0,pz=x=>((x-h0*60)/(N*60)*100).toFixed(3)+'%';
   const tage=T.map((L,i)=>{
     const s=plus(s0,i);L.sort((a,b)=>a.v-b.v||b.b-a.b);
@@ -278,14 +300,14 @@ S.kal=()=>{
     const st=montag(mAb),z=diff(st,mAb)+monatstage(mAb)>35?42:35;let r=[1,2,3,4,5,6,0].map(x=>`<div class="wt">${KT[x]}</div>`).join('');
     for(let i=0;i<z;i++){
       const s=plus(st,i),T=[...termine(s),...aufgF(s).map(([,a])=>({e:{...a,art:''},auf:1,an:erledigt(a,s)}))];
-      r+=`<button class="mt${s===heute()?' heute':''}${s.slice(0,7)!==mAb.slice(0,7)?' aus':''}${!wtag(s)||frei(s)?' frei':''}" data-a="mTag" data-s="${s}" aria-pressed="${s===mTag}" aria-label="${langD(s)}, ${T.length} ${T.length===1?'Eintrag':'Einträge'}"><i>${tnr(s)}</i><span class="pkt">${T.slice(0,4).map(o=>punkte(o.e.p,2)).join('')}${T.length>4?'<em>…</em>':''}</span>${T.slice(0,T.length>4?3:4).map(o=>`<span class="me${o.auf?' auf':''}${o.an?' weg':''}" style="${farbe(o.e.p)}">${(x=>x?`<small>${esc(x)}</small> `:'')(o.auf?o.e.von:zeit(o))}${esc(titel(o))}</span>`).join('')}${T.length>4?`<span class="me rest">+${T.length-3}</span>`:''}</button>`;
+      r+=`<button class="mt${s===heute()?' heute':''}${s.slice(0,7)!==mAb.slice(0,7)?' aus':''}${!wtag(s)||frei(s)?' frei':''}" data-a="mTag" data-s="${s}" aria-pressed="${s===mTag}" aria-label="${langD(s)}, ${T.length} ${T.length===1?'Eintrag':'Einträge'}${!filter&&muellAm(s).length?', Müllabfuhr '+esc(mNamen(muellAm(s))):''}"><i>${tnr(s)}</i>${filter||!muellAm(s).length?'':`<span class="tns">${muellAm(s).slice(0,3).map(([,m])=>tonne(m.f)).join('')}</span>`}<span class="pkt">${T.slice(0,4).map(o=>punkte(o.e.p,2)).join('')}${T.length>4?'<em>…</em>':''}</span>${T.slice(0,T.length>4?3:4).map(o=>`<span class="me${o.auf?' auf':''}${o.an?' weg':''}" style="${farbe(o.e.p)}">${(x=>x?`<small>${esc(x)}</small> `:'')(o.auf?o.e.von:zeit(o))}${esc(titel(o))}</span>`).join('')}${T.length>4?`<span class="me rest">+${T.length-3}</span>`:''}</button>`;
     }
-    const T=termine(mTag).map(zTermin).join('')+aufgF(mTag).map(x=>zAufg(...x)).join('');
+    const T=termine(mTag).map(zTermin).join('')+aufgF(mTag).map(x=>zAufg(...x)).join('')+(filter?'':mKachel(mTag));
     return`${leiste}<div class="mon2"><div class="monat">${r}</div><div><div class="tagtitel">${langD(mTag)}<span>${esc(tagInfo(mTag))}</span></div><div class="liste karten">${T||`<button class="zeile leise" data-a="neuT" data-s="${mTag}">${ic('plus')}Noch frei</button>`}</div></div></div>`;
   }
   if(breit)return leiste+raster(ab);
   let r='';
-  for(let i=0;i<7;i++){const s=plus(ab,i),T=termine(s).map(zTermin).join('')+aufgF(s).map(x=>zAufg(...x)).join('');r+=`<div class="tagtitel${s===heute()?' heute':''}">${naheD(s)}<span>${kurzD(s)}${tagInfo(s)?', '+esc(tagInfo(s)):''}</span></div><div class="liste karten">${T||`<button class="zeile leise" data-a="neuT" data-s="${s}">${ic('plus')}Noch frei</button>`}</div>`}
+  for(let i=0;i<7;i++){const s=plus(ab,i),T=termine(s).map(zTermin).join('')+aufgF(s).map(x=>zAufg(...x)).join('')+(filter?'':mKachel(s));r+=`<div class="tagtitel${s===heute()?' heute':''}">${naheD(s)}<span>${kurzD(s)}${tagInfo(s)?', '+esc(tagInfo(s)):''}</span></div><div class="liste karten">${T||`<button class="zeile leise" data-a="neuT" data-s="${s}">${ic('plus')}Noch frei</button>`}</div>`}
   return leiste+r;
 };
 const ABT=[['Obst und Gemüse',/apfel|äpfel|birne|banane|orange|mandarin|zitron|limette|traube|beere|kiwi|mango|ananas|melone|marille|pfirsich|zwetschke|kirsche|avocado|erdäpfel|erdapfel|kartoffel|karotte|möhre|zwiebel|knoblauch|paprika|paradeiser|tomate|gurke|salat|vogerl|rucola|spinat|zucchini|melanzani|aubergine|brokkoli|broccoli|karfiol|kraut|kohl|fisole|bohnschote|kürbis|lauch|porree|sellerie|radieschen|rote rübe|ingwer|champignon|schwammerl|pilz|petersil|schnittlauch|basilikum|kren|obst|gemüse|mais/],
@@ -293,17 +315,25 @@ const ABT=[['Obst und Gemüse',/apfel|äpfel|birne|banane|orange|mandarin|zitron
  ['Fleisch und Wurst',/fleisch|faschiert|schnitzel|hendl|huhn|hühner|pute|schwein|rind|wurst|schinken|speck|salami|würstel|frankfurter|leberkäs|extra\b|lachs|fisch|forelle|thunfisch frisch|tofu/],
  ['Kühlregal',/milch(?!schoko|reis)|joghurt|topfen|butter(?!keks)|schlagobers|obers|rahm|käse|mozzarella|parmesan|feta|gouda|frischkäse|\beier?\b|kefir|germ\b|blätterteig|mascarpone|skyr|pudding|margarine|hummus/],
  ['Tiefkühl',/tiefkühl|\btk\b|eis\b|pommes|fischstäbchen|tiefgekühlt|pizza/],
- ['Vorrat',/nudel|spaghetti|penne|pasta|reis|mehl|zucker|salz|pfeffer|öl\b|essig|senf|ketchup|mayo|sauce|soße|sugo|dose|linsen|bohnen|kichererbsen|haferflocken|müsli|cornflakes|honig|marmelade|nutella|gewürz|suppe|brösel|grieß|polenta|backpulver|vanille|kakao|tee\b|kaffee|espresso|thunfisch|erdnuss/],
+ ['Vorrat',/nudel|spaghetti|penne|\bpasta|reis|mehl|zucker|salz|pfeffer|öl\b|essig|senf|ketchup|mayo|sauce|soße|sugo|dose|linsen|bohnen|kichererbsen|haferflocken|müsli|cornflakes|honig|marmelade|nutella|gewürz|suppe|brösel|grieß|polenta|backpulver|vanille|kakao|tee\b|kaffee|espresso|thunfisch|erdnuss/],
  ['Süßes und Knabberzeug',/schoko|keks|gummi|chips|soletti|popcorn|nüsse|zuckerl|manner|schnitten|riegel|kuchen/],
  ['Getränke',/wasser|saft|bier|wein|cola|limo|almdudler|sprudel|mineral|sirup|sekt|prosecco|eistee/],
  ['Drogerie und Haushalt',/papier|küchenrolle|taschentücher|zahn|shampoo|dusch|seife|windel|waschmittel|weichspül|spülmittel|tabs|müllsack|müllsäcke|schwamm|putz|reiniger|folie|deo|creme|pflaster|batterie|kerze|feuchttücher|rasier/],
  ['Haustier',/hunde|katzen|futter|leckerli|streu/],['Sonstiges',/$^/]];
 const abtVon=t=>(ABT.find(([,r])=>r.test(' '+t.toLowerCase()+' '))||ABT.at(-1))[0];
+/* Geschäfte ergeben sich aus den Artikeln. Was keines hat, gibt es überall. */
+let eLaden='';
+const LAEDEN=['Billa','Hofer','Spar','Lidl','dm'];
+const laeden=()=>{const z={};for(const e of Object.values(D.eink))if(e.laden)z[e.laden]=(z[e.laden]||0)+(e.offen?1:0);return Object.entries(z).sort((a,b)=>a[0].localeCompare(b[0],'de'))};
+/* Reihenfolge der Abteilungen, je Geschäft oder allgemein */
+const abtId=l=>'abt'+(l?'-'+slug(l):'');
+const abtFolge=l=>{const N=ABT.map(a=>a[0]),L=(D.opt[abtId(l)]?.l||D.opt[abtId('')]?.l||'').split('|').filter(x=>N.includes(x));return[...L,...N.filter(x=>!L.includes(x))]};
 S.eink=()=>{
-  const E=Object.entries(D.eink),offen=E.filter(([,e])=>e.offen),zu=E.filter(([,e])=>!e.offen).sort((a,b)=>(b[1].am||'')<(a[1].am||'')?-1:1).slice(0,30);
-  const g=ABT.map(([n])=>[n,offen.filter(([,e])=>(e.abt||'Sonstiges')===n).sort((a,b)=>a[1].t.localeCompare(b[1].t,'de'))]).filter(x=>x[1].length);
-  return`<div class="schmal"><form class="neu" data-f="eink"><input id="einkNeu" autocomplete="off" enterkeyhint="done" placeholder="z. B. 2 l Milch, Semmeln" aria-label="Auf die Einkaufsliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
-  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`).join('')}</div></section>`).join('')}</div>`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">Die Liste ist leer. Schreib oben auf, was fehlt.</div></div>`}
+  const E=Object.entries(D.eink),alle=E.filter(([,e])=>e.offen),offen=alle.filter(([,e])=>!eLaden||!e.laden||e.laden===eLaden),zu=E.filter(([,e])=>!e.offen).sort((a,b)=>(b[1].am||'')<(a[1].am||'')?-1:1).slice(0,30),G=laeden().filter(([l,n])=>n||l===eLaden);
+  const g=abtFolge(eLaden).map(n=>[n,offen.filter(([,e])=>(e.abt||'Sonstiges')===n).sort((a,b)=>a[1].t.localeCompare(b[1].t,'de'))]).filter(x=>x[1].length);
+  return`<div class="schmal"><form class="neu" data-f="eink"><input id="einkNeu" autocomplete="off" enterkeyhint="done" placeholder="${eLaden?'Was brauchst du bei '+esc(eLaden)+'?':'z. B. 2 l Milch, Semmeln'}" aria-label="Auf die Einkaufsliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
+  ${G.length?`<div class="filter laden" role="group" aria-label="Geschäft">${[['',alle.length],...G].map(([l,n])=>`<button data-a="laden2" data-v="${esc(l)}" aria-pressed="${eLaden===l}">${esc(l||'Alles')}<small>${n}</small></button>`).join('')}</div>`:''}
+  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>{const u=[eLaden?'':e.laden,e.notiz].filter(Boolean).join(', ');return`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}${u?`<br><small>${esc(u)}</small>`:''}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`}).join('')}</div></section>`).join('')}</div>${g.length>1?`<button class="kn klein" data-a="abtFolge" style="margin-bottom:24px">Reihenfolge der Abteilungen${eLaden?' bei '+esc(eLaden):''}</button>`:''}`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">${eLaden?'Bei '+esc(eLaden)+' ist nichts mehr zu holen.':'Die Einkaufsliste ist leer.'}</div></div>`}
   ${zu.length?`<section><h2 style="margin-bottom:9px">Wieder auf die Liste</h2><div class="wahl">${zu.map(([id,e])=>`<button data-a="wieder" data-id="${id}">${esc(e.t)}</button>`).join('')}</div></section>`:''}`;
 };
 S.essen=()=>{
@@ -548,6 +578,7 @@ let links=null;
 S.mehr=()=>{
   const th=LS.g('thema')||'auto',adr=(id,u)=>`<div class="adr"><input class="feld" id="${id}" readonly value="${esc(u)}" aria-label="Adresse"><button class="kn haupt" data-a="kopie" data-id="${id}">Kopieren</button></div>`;
   return`<div class="mehr"><section><h2>Familie</h2><p>Wer selbst fährt, wird beim Bringen und Holen vorgeschlagen.</p><div class="liste">${leute().map(p=>`<button class="zeile" data-a="pers" data-id="${p.id}">${marke(p.id)}<span class="txt"></span><small>${p.fahr?'fährt':''}</small>${ic('vor')}</button>`).join('')}</div><button class="kn" data-a="pers">${ic('plus')}Person</button></section>
+  <section><h2>Müllabfuhr</h2><p>Am Vortag ab Mittag steht auf der Startseite, was hinausgehört.</p>${Object.keys(D.muell).length?`<div class="liste">${Object.entries(D.muell).sort((a,b)=>a[1].t.localeCompare(b[1].t,'de')).map(([id,m])=>{const n=mTage(m,1)[0];return`<button class="zeile" data-a="muell" data-id="${id}">${tonne(m.f)}<span class="txt">${esc(m.t)}<br><small class="${n?'':'spaet'}">${n?'nächste Abholung '+(diff(heute(),n)<2?naheD(n).toLowerCase():langD(n)):'keine weiteren Abholtage eingetragen'}</small></span>${ic('vor')}</button>`}).join('')}</div>`:''}<div class="knr"><button class="kn" data-a="muell">${ic('plus')}Tonne</button><button class="kn" data-a="muellDatei">Kalenderdatei einlesen</button></div><input type="file" id="mdatei" accept=".ics,text/calendar" hidden></section>
   <section><h2 style="margin-bottom:9px">Aussehen</h2><div class="reiter">${[['auto','Automatisch'],['hell','Hell'],['dunkel','Dunkel']].map(([k,t])=>`<button data-a="thema" data-k="${k}" aria-pressed="${th===k}">${t}</button>`).join('')}</div></section>
   ${TAFEL?'<section><p>Passwort, Links und Sicherung findest du, wenn du die Familienzentrale direkt im Browser öffnest.</p></section>':`<section><h2>Home Assistant</h2><p>Diese Adresse als Dashboard vom Typ „Webseite“ eintragen. Sie braucht kein Passwort, also bitte nicht weitergeben.</p>${links?adr('lt',ORT+'#tafel='+links.tafel):'<p>Wird geladen …</p>'}<button class="kn klein" data-a="linkneu" data-k="tafel">Neue Adresse erzeugen</button></section>
   <section><h2>Google Kalender</h2><p>${gListe?.some(g=>g.w)?'Termine laufen in beide Richtungen. Was du hier einträgst, steht gleich in Google. Was du in Google änderst, ist nach etwa zehn bis zwanzig Sekunden hier.':'Verbinde die Kalender der Familie. Termine können in beide Richtungen laufen oder nur aus Google gelesen werden.'}</p>${gListe?.length?`<div class="liste">${gListe.map(g=>`<div class="zeile">${g.p?marke(g.p):'<span class="marke alle">Alle</span>'}<span class="txt">${esc(g.n||'Google Kalender')}<br><small class="${g.fehler?'spaet':''}">${esc(g.fehler||(g.w?'liest und schreibt':'nur lesen')+', '+(g.anz+(g.eigen||0))+' Termine')}</small></span>${g.w?'':`<button class="kn klein" data-a="gNeu" data-p="${esc(g.p)}" data-v="${esc(g.c)}">Auch schreiben</button>`}<button class="rund leise" data-a="gWeg" data-id="${esc(g.id)}" aria-label="Verbindung trennen" style="margin:-6px -8px -6px 0">${ic('zu')}</button></div>`).join('')}</div>`:''}<div class="knr"><button class="kn" data-a="gNeu">${ic('plus')}Google Kalender verbinden</button>${gKonto?'<button class="kn" data-a="gKonto">Schlüssel ersetzen</button>':''}</div></section>
@@ -575,7 +606,7 @@ function zeig(){
   if(fid){const e=document.getElementById(fid);if(e){if(val!==null&&!e.readOnly)e.value=val;e.focus({preventScroll:true});try{e.setSelectionRange(sel,sel)}catch{}}}
   if(scrollY!==y)scrollTo(0,y);
 }
-function geh(s){sicht=s;filter='';rOffen='';packF='';if(s==='mehr'&&!TAFEL){links=null;api('links').then(r=>{links=r;if(sicht==='mehr')zeig()}).catch(e=>toast(e.message));upd=null;updSehen();api('google').then(r=>{gListe=r.liste;gKonto=r.konto;if(sicht==='mehr')zeig()}).catch(()=>{})}zeig();scrollTo(0,0)}
+function geh(s){sicht=s;filter='';eLaden='';rOffen='';packF='';if(s==='mehr'&&!TAFEL){links=null;api('links').then(r=>{links=r;if(sicht==='mehr')zeig()}).catch(e=>toast(e.message));upd=null;updSehen();api('google').then(r=>{gListe=r.liste;gKonto=r.konto;if(sicht==='mehr')zeig()}).catch(()=>{})}zeig();scrollTo(0,0)}
 
 /* ---------- Meldungen und Fenster ---------- */
 let tt;
@@ -669,7 +700,8 @@ function terminForm(id,e,ausSerie){
   <div data-z="termin"><label class="schalter"><span>Bringen und holen<small>Jemand muss hinfahren oder abholen</small></span><input type="checkbox" name="fahrt" ${e.fahrt?'checked':''}></label>
    <div class="zwei" data-y="fahrt"><label class="f"><span>Bringt</span>${fw('b')}</label><label class="f"><span>Holt ab</span>${fw('h')}</label></div>
   <label class="f" style="margin-top:8px"><span>Ort</span><input class="feld" name="ort" maxlength="120" autocomplete="off" value="${esc(e.ort)}"></label>
-  <label class="f"><span>Notiz</span><textarea class="feld" name="notiz" maxlength="2000" rows="2">${esc(e.notiz)}</textarea></label></div>`,
+  <label class="f"><span>Notiz</span><textarea class="feld" name="notiz" maxlength="2000" rows="2">${esc(e.notiz)}</textarea></label></div>
+  <div data-z="termin geb ferien"><label class="schalter"><span>Countdown auf der Startseite<small>Zeigt, wie viele Tage es noch sind</small></span><input type="checkbox" name="cd" ${e.cd?'checked':''}></label></div>`,
   `${id?'<button type="button" class="kn rot" data-d="weg">Löschen</button>':''}<button class="kn haupt">Speichern</button>`,
   (a,f,b,dlg)=>{
     if(a==='wahl')b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');
@@ -690,7 +722,7 @@ function terminForm(id,e,ausSerie){
       n.wt=T&&/^woche/.test(n.w)?wt:'';if(n.wt&&!n.wt.length)return fehl(f,'Bitte wähle mindestens einen Wochentag.');
       n.wbis=T&&n.w?v('wbis'):'';if(n.wbis&&n.wbis<n.d)return fehl(f,'Der letzte Tag der Serie liegt vor dem Beginn.');
       n.ff=T&&n.w&&f.elements.ff.checked?1:'';n.fahrt=T&&f.elements.fahrt.checked?1:'';n.b=n.fahrt?v('b'):'';n.h=n.fahrt?v('h'):'';
-      n.ort=T?v('ort'):'';n.notiz=T?v('notiz'):'';n.gj=A!=='geb'?'':+v('gj')>1800?+v('gj'):n.d.slice(0,4)<heute().slice(0,4)?+n.d.slice(0,4):'';
+      n.cd=f.elements.cd.checked?1:'';n.ort=T?v('ort'):'';n.notiz=T?v('notiz'):'';n.gj=A!=='geb'?'':+v('gj')>1800?+v('gj'):n.d.slice(0,4)<heute().slice(0,4)?+n.d.slice(0,4):'';
       dlg.close();
       if(id)tu({c:'term',id,set:setzen(D.term[id],n)});
       else tu(...(ausSerie?[{c:'term',id:ausSerie.id,set:{['ex.'+ausSerie.s]:1}}]:[]),{c:'term',id:neuId('t'),neu:1,set:setzen(null,n)});
@@ -778,23 +810,79 @@ function einkaufen(text){
     const m=t.match(/^(\d+(?:[.,/]\d+)?\s*(?:kg|dag|dkg|g|l|ml|cl|x|stk\.?|stück|pkg\.?|packung(?:en)?|packerl|dosen?|flaschen?|becher|bund|el|tl|zehen?|glas|gläser|sackerl)?)\s+(\D.*)$/i),menge=m?m[1]:'',name=(m?m[2]:t).slice(0,80),k=name.toLowerCase();
     if(akt[k])continue;akt[k]=1;n++;
     const da=Object.entries(D.eink).find(([,e])=>e.t.toLowerCase()===k),am=new Date().toISOString();
-    if(da){const alt=da[1].offen?da[1].menge:'';ops.push({c:'eink',id:da[0],set:{offen:1,am,menge:alt&&menge?mPlus(alt,menge):menge||alt||null}})}
-    else ops.push({c:'eink',id:neuId('i')+n,neu:1,set:{t:name[0].toUpperCase()+name.slice(1),abt:abtVon(name),offen:1,am,...(menge?{menge}:{})}});
+    if(da){const alt=da[1].offen?da[1].menge:'';ops.push({c:'eink',id:da[0],set:{offen:1,am,menge:alt&&menge?mPlus(alt,menge):menge||alt||null,...(eLaden&&da[1].laden&&da[1].laden!==eLaden?{laden:eLaden}:{})}})}
+    else ops.push({c:'eink',id:neuId('i')+n,neu:1,set:{t:name[0].toUpperCase()+name.slice(1),abt:abtVon(name),offen:1,am,...(menge?{menge}:{}),...(eLaden?{laden:eLaden}:{})}});
   }
   tu(ops);return n;
 }
 function einkEdit(id){
   const e=D.eink[id];if(!e)return;
   const zeigE=f=>{const v=f.elements.menge.value.trim(),m=v&&mTeile(v);$$('[data-d=einheit]',f).forEach(x=>x.setAttribute('aria-pressed',!!m&&m.e===EINH[x.dataset.v]));$('[data-d=minus]',f).disabled=!m;$('[data-d=plus]',f).disabled=!!v&&!m};
-  const d=fenster(e.t,`<div class="f"><span>Menge</span><div class="stufe"><button type="button" class="kn" data-d="minus" aria-label="Weniger">−</button><input class="feld" name="menge" maxlength="40" autocomplete="off" aria-label="Menge" placeholder="keine" value="${esc(e.menge?mText(e.menge):'')}"><button type="button" class="kn" data-d="plus" aria-label="Mehr">+</button></div><div class="wahl neutral">${EINH.map((x,i)=>`<button type="button" data-d="einheit" data-v="${i}" aria-pressed="false">${x[0]==='Stk.'?'Stück':x[0]}</button>`).join('')}</div></div><div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label></div>`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
+  const d=fenster(e.t,`<div class="f"><span>Menge</span><div class="stufe"><button type="button" class="kn" data-d="minus" aria-label="Weniger">−</button><input class="feld" name="menge" maxlength="40" autocomplete="off" aria-label="Menge" placeholder="keine" value="${esc(e.menge?mText(e.menge):'')}"><button type="button" class="kn" data-d="plus" aria-label="Mehr">+</button></div><div class="wahl neutral">${EINH.map((x,i)=>`<button type="button" data-d="einheit" data-v="${i}" aria-pressed="false">${x[0]==='Stk.'?'Stück':x[0]}</button>`).join('')}</div></div><div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label></div><div class="f"><span>Geschäft</span><div class="wahl neutral" data-w="laden">${['',...new Set([...laeden().map(x=>x[0]),...LAEDEN])].map(l=>`<button type="button" data-d="laden" data-v="${esc(l)}" aria-pressed="${(e.laden||'')===l}">${esc(l||'Egal')}</button>`).join('')}</div><input class="feld" name="laden" maxlength="30" autocomplete="off" aria-label="Anderes Geschäft" placeholder="Anderes Geschäft" style="margin-top:8px"></div><label class="f"><span>Notiz</span><input class="feld" name="notiz" maxlength="120" autocomplete="off" placeholder="z. B. die im blauen Packerl" value="${esc(e.notiz)}"></label>`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
     const i=f.elements.menge,m=mTeile(i.value);
     if(a==='plus'||a==='minus'){
       if(!m){if(a==='plus'&&!i.value.trim())i.value=mBau(1,EINH[0]);return zeigE(f)}
       const st=m.e?.[2]||1,n=a==='plus'?(Math.floor(m.n/st+1e-9)+1)*st:(Math.ceil(m.n/st-1e-9)-1)*st;i.value=n>0?mBau(n,m.e,m.u):'';return zeigE(f)}
     if(a==='einheit'){const x=EINH[b.dataset.v],alt=m?.e,gr=y=>y[2]>=5;i.value=mBau(m&&!!alt&&gr(alt)===gr(x)?m.n:m&&!gr(x)&&!(alt&&gr(alt))?m.n:gr(x)?({dag:10,g:250,ml:250})[x[0]]:1,x);return zeigE(f)}
+    if(a==='laden'){$$('[data-d=laden]',f).forEach(x=>x.setAttribute('aria-pressed',x===b));f.elements.laden.value=''}
     if(a==='weg'){d.close();loeschen('eink',id,e.t+' gelöscht')}
-    if(a==='ok'){const t=f.elements.t.value.trim();if(!t)return;d.close();tu({c:'eink',id,set:setzen(e,{t,menge:mText(i.value.trim()),abt:f.elements.abt.value})})}});
+    if(a==='ok'){const t=f.elements.t.value.trim();if(!t)return;d.close();tu({c:'eink',id,set:setzen(e,{t,menge:mText(i.value.trim()),abt:f.elements.abt.value,laden:f.elements.laden.value.trim()||gewaehlt(f,'laden')[0]||'',notiz:f.elements.notiz.value.trim()})})}});
   const f=$('form',d);f.elements.menge.oninput=()=>zeigE(f);zeigE(f);
+}
+function abtForm(l=eLaden){
+  let L=abtFolge(l);
+  const male=()=>L.map((n,i)=>`<div class="zeile"><span class="txt">${n}</span><button type="button" class="rund" data-d="hoch" data-v="${i}" aria-label="${n} weiter nach oben" ${i?'':'disabled'} style="transform:rotate(90deg)">${ic('rueck')}</button><button type="button" class="rund" data-d="runter" data-v="${i}" aria-label="${n} weiter nach unten" ${i<L.length-1?'':'disabled'} style="transform:rotate(90deg)">${ic('vor')}</button></div>`).join('');
+  fenster(l?'Reihenfolge bei '+l:'Reihenfolge der Abteilungen',`<p class="leise" style="margin-bottom:12px">So, wie ihr durch das Geschäft geht.${l?' Gilt nur für '+esc(l)+'.':' Gilt überall, wo nichts Eigenes eingestellt ist.'}</p><div class="liste" id="abtl">${male()}</div>`,`${D.opt[abtId(l)]?'<button type="button" class="kn" data-d="weg">Zurücksetzen</button>':''}<button class="kn haupt">Speichern</button>`,(a,f,b,d)=>{
+    if(a==='hoch'||a==='runter'){const i=+b.dataset.v,j=i+(a==='hoch'?-1:1);[L[i],L[j]]=[L[j],L[i]];$('#abtl').innerHTML=male();const x=$(`[data-d=${a}][data-v="${j}"]`,f);(x.disabled?$(`[data-d=${a==='hoch'?'runter':'hoch'}][data-v="${j}"]`,f):x).focus()}
+    if(a==='weg'){d.close();tu({c:'opt',id:abtId(l),del:1})}
+    if(a==='ok'){d.close();tu({c:'opt',id:abtId(l),neu:1,set:{l:L.join('|')}});toast('Reihenfolge gespeichert')}
+  });
+}
+/* Müllabfuhr */
+const mDatum=s=>tnr(s)+'.'+(mnr(s)+1)+'.'+s.slice(0,4);
+/* „5.1.“, „5.1.2027“ oder „2027-01-05“ aus freiem Text holen. Ohne Jahr ist der nächste solche Tag gemeint. */
+function mLesen(t){
+  const r=new Set(),gut=(j,m,d)=>{const s=j+'-'+zz(m)+'-'+zz(d);return m>=1&&m<=12&&d>=1&&iso(dt(j+'-'+zz(m)+'-01')).slice(0,7)===s.slice(0,7)&&d<=monatstage(s)?s:''};
+  t=t.replace(/(\d{4})-(\d\d)-(\d\d)/g,(_,j,m,d)=>{const s=gut(+j,+m,+d);if(s)r.add(s);return' '});
+  for(const[,d,m,j]of t.matchAll(/(\d{1,2})\.\s*(\d{1,2})\.?(?:\s*(\d{4}|\d{2})(?!\d|\.))?/g)){let s=gut(j?+(j.length===2?'20'+j:j):+heute().slice(0,4),+m,+d);if(s&&!j&&s<heute())s=gut(+heute().slice(0,4)+1,+m,+d);if(s)r.add(s)}
+  return[...r].sort();
+}
+function muellForm(id){
+  const m=D.muell[id]||{},h=heute(),x=Object.keys(m.x||{}).filter(s=>s>=h).sort(),nae=m.iv?mTage({...m,x:null},6):[];
+  const d=fenster(id?m.t:'Tonne hinzufügen',`${id?'':`<div class="f"><div class="wahl neutral">${MART.map(([t])=>`<button type="button" data-d="art" data-v="${t}">${t}</button>`).join('')}</div></div>`}<label class="f"><span>Was wird abgeholt</span><input class="feld" name="t" maxlength="60" autocomplete="off" value="${esc(m.t)}"></label>
+  <div class="f"><span>Farbe</span><div class="wahl" data-w="f">${MART.map(([t,f])=>`<button type="button" data-d="farbe" data-v="${f}" aria-pressed="${(m.f||MART[0][1])===f}" aria-label="Farbe wie ${t}" class="tf">${tonne(f)}</button>`).join('')}</div></div>
+  <div class="zwei"><label class="f"><span>Wie oft</span><select class="feld" name="iv">${opt([['','Nur einzelne Tage'],['1','Jede Woche'],['2','Alle 2 Wochen'],['3','Alle 3 Wochen'],['4','Alle 4 Wochen'],['6','Alle 6 Wochen'],['8','Alle 8 Wochen']],String(m.iv||(id?'':'2')))}</select></label><label class="f" data-y="iv"><span>Nächste Abholung</span><input class="feld" type="date" name="d" value="${esc(nae[0]||m.d)}"></label></div>
+  ${nae.length?`<div class="f" data-y="iv"><span>Verschoben, zum Beispiel wegen eines Feiertags?</span><div class="liste">${nae.map(s=>`<label class="zeile"><span class="txt">${langD(s)}${feiertag(s)?`<br><small class="spaet">${esc(feiertag(s))}, bitte prüfen</small>`:''}</span><input class="feld mv" type="date" data-alt="${s}" value="${s}" aria-label="Abholung vom ${langD(s)} verschieben"></label>`).join('')}</div></div>`:''}
+  <label class="f"><span data-l="x">Einzelne Tage</span><textarea class="feld" name="x" rows="3" maxlength="4000" placeholder="12.1.2027, 9.2.2027">${x.map(mDatum).join(', ')}</textarea></label>`,`${id?'<button type="button" class="kn rot" data-d="weg">Löschen</button>':''}<button class="kn haupt">Speichern</button>`,(a,f,b,d)=>{
+    const E=f.elements,farbe=c=>$$('[data-d=farbe]',f).forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===c));
+    if(a==='art'){E.t.value=b.dataset.v;farbe(mFarbe(b.dataset.v))}
+    if(a==='farbe')farbe(b.dataset.v);
+    if(a==='weg'){d.close();loeschen('muell',id,m.t+' gelöscht')}
+    if(a==='ok'){
+      const t=E.t.value.trim(),iv=+E.iv.value||'',neu=mLesen(E.x.value);if(!t)return fehl(f,'Bitte trag ein, was abgeholt wird.');
+      if(iv&&!E.d.value)return fehl(f,'Bitte trag ein, wann das nächste Mal abgeholt wird.');
+      if(E.x.value.trim()&&!neu.length)return fehl(f,'Ich erkenne kein Datum. Schreib die Tage so: 12.1.2027, 9.2.2027');
+      if(!iv&&!neu.length)return fehl(f,'Bitte trag mindestens einen Tag ein.');
+      const gleich=id&&iv===(m.iv||'')&&E.d.value===(nae[0]||m.d),set=setzen(m,{t,f:gewaehlt(f,'f')[0],iv,...(gleich?{}:{d:iv?E.d.value:'',ex:''})});
+      const soll=new Set(neu);
+      if(gleich)for(const i of $$('.mv',f))if(i.value!==i.dataset.alt){set['ex.'+i.dataset.alt]=1;if(i.value)soll.add(i.value)}
+      for(const s of x)if(!soll.has(s))set['x.'+s]=null;
+      for(const s of soll)if(!m.x?.[s])set['x.'+s]=1;
+      d.close();tu({c:'muell',id:id||neuId('m'),neu:1,set});toast('Gespeichert: '+t);
+    }
+  });
+  const f=$('form',d),lage=()=>{const w=!!f.elements.iv.value;$$('[data-y=iv]',f).forEach(e=>e.hidden=!w);$('[data-l=x]',f).textContent=w?'Zusätzliche Tage':'Abholtage'};
+  f.elements.iv.onchange=lage;lage();
+}
+async function muellDatei(datei){
+  let r;if(datei.size>1500000)return toast('Die Datei ist zu groß.');
+  try{r=await api('kalenderdatei',{ics:await datei.text()},30)}catch(e){return toast(e.message)}
+  if(!r.arten.length)return toast('In der Datei stehen keine Termine ab heute.');
+  fenster('Abholtage übernehmen',`<p class="leise" style="margin-bottom:12px">Das steht in der Datei. Nimm weg, was ihr nicht braucht. Gibt es eine Tonne mit diesem Namen schon, werden ihre Tage ersetzt.</p><div class="liste">${r.arten.map(([t,L],i)=>`<label class="zeile">${tonne(mFarbe(t))}<span class="txt">${esc(t)}<br><small>${L.length===1?'1 Abholung':L.length+' Abholungen'}, nächste ${kurzD(L[0])}</small></span><input type="checkbox" name="m${i}" checked></label>`).join('')}</div>`,'<button class="kn haupt">Übernehmen</button>',(a,f,b,d)=>{
+    if(a!=='ok')return;const W=r.arten.filter((_,i)=>f.elements['m'+i].checked);if(!W.length)return fehl(f,'Bitte wähl mindestens eine Tonne aus.');
+    d.close();tu(W.map(([t,L],i)=>{const da=Object.entries(D.muell).find(([,m])=>m.t.toLowerCase()===t.toLowerCase());return{c:'muell',id:da?da[0]:neuId('m')+i,neu:1,set:{t,f:da?.[1].f||mFarbe(t),iv:null,d:null,ex:null,x:Object.fromEntries(L.map(s=>[s,1]))}}}));
+    toast(W.length===1?'1 Tonne übernommen':W.length+' Tonnen übernommen');
+  });
 }
 /* Essen */
 function essenForm(s,k){
@@ -869,6 +957,9 @@ const A={...reiseKlicks,updSehen:()=>{upd=null;zeig();updSehen()},updHolen:(b,k)
   fahrer:b=>fahrerWahl(b.id,b.s,b.k),aufg:b=>aufgForm(b.id,b.s?{d:b.s}:{}),planen:b=>planen(b.id),aufgArt:b=>{aufgArt=b.k;LS.s('aufgArt',b.k);zeig()},wBl:b=>{wAb=+b.n?plus(wAb,+b.n):heute();zeig()},essen:b=>essenForm(b.s,b.k),pers:b=>persForm(b.id),
   haken:b=>{const a=D.aufg[b.id];if(!a)return;tu({c:'aufg',id:b.id,set:a.w?{['e.'+b.s]:a.e?.[b.s]?null:1}:{fertig:a.fertig?null:heute()}})},
   kauf:b=>{const e=D.eink[b.id];if(!e)return;const m=e.menge||null;tu({c:'eink',id:b.id,set:{offen:null,menge:null,am:new Date().toISOString()}});toast(e.t+' gekauft',()=>tu({c:'eink',id:b.id,set:{offen:1,menge:m}}))},
+  laden2:b=>{eLaden=b.v;zeig()},abtFolge:()=>abtForm(),muell:b=>muellForm(b.id),
+  raus:b=>{const L=muellAm(b.s).filter(([,m])=>!m.raus?.[b.s]),o=v=>L.map(([id])=>({c:'muell',id,set:{['raus.'+b.s]:v}}));tu(o(1));toast(mNamen(L)+(L.length===1?' ist draußen':' sind draußen'),()=>tu(o(null)))},
+  muellDatei:()=>{const i=$('#mdatei');i.onchange=()=>{const f=i.files[0];i.value='';if(f)muellDatei(f)};i.click()},
   wieder:b=>tu({c:'eink',id:b.id,set:{offen:1,am:new Date().toISOString()}}),einkEdit:b=>einkEdit(b.id),
   kalArt:b=>{kalArt=b.k;LS.s('kalArt',kalArt);zeig()},mTag:b=>{mTag=b.s;if(b.s.slice(0,7)!==mAb.slice(0,7))mAb=b.s.slice(0,7)+'-01';zeig()},
   blatt:b=>{const n=+b.n;if(kalArt==='monat'){if(!n){mAb=heute().slice(0,7)+'-01';mTag=heute()}else{const d=dt(mAb);d.setUTCMonth(d.getUTCMonth()+n);mAb=iso(d);mTag=mAb.slice(0,7)===heute().slice(0,7)?heute():mAb}}else ab=n?plus(ab,7*n):heute();zeig()},

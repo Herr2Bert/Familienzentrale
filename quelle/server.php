@@ -7,7 +7,7 @@
 declare(strict_types=1);
 const FZ_VERSION = '@@VERSION@@';
 const FZ_ORDNER = __DIR__ . '/daten';
-const FZ_SAMMLUNGEN = ['pers', 'term', 'eink', 'essen', 'aufg', 'reise', 'pack', 'vorl'];
+const FZ_SAMMLUNGEN = ['pers', 'term', 'eink', 'essen', 'aufg', 'reise', 'pack', 'vorl', 'muell', 'opt'];
 date_default_timezone_set('Europe/Vienna');
 ini_set('display_errors', '0');
 
@@ -227,6 +227,10 @@ function fz_aufraeumen(array &$d): void {
     foreach ($d['aufg'] ?? [] as $id => $a) {
         foreach ($a['e'] ?? [] as $t => $_) if ($t < $alt) unset($d['aufg'][$id]['e'][$t]);
         if (!empty($a['fertig']) && $a['fertig'] < $alt) unset($d['aufg'][$id]);
+    }
+    foreach ($d['muell'] ?? [] as $id => $m) foreach (['x', 'ex', 'raus'] as $k) {
+        foreach ($m[$k] ?? [] as $t => $_) if ($t < $alt) unset($d['muell'][$id][$k][$t]);
+        if (isset($d['muell'][$id][$k]) && !$d['muell'][$id][$k]) unset($d['muell'][$id][$k]);
     }
     $zu = array_filter($d['eink'] ?? [], fn($e) => empty($e['offen']));
     if (count($zu) > 400) {
@@ -857,6 +861,14 @@ if (isset($_GET['api'])) {
         if ($neu) { $d['rev'] = max($d['rev'] + 1, (int) (microtime(true) * 1000)); fz_aufraeumen($d); fz_schreiben('familie', $d); }
         $a = ['rev' => $d['rev'], 'v' => FZ_VERSION] + (isset($d['reise']) ? [] : ['erst' => 1]);
         fz_antwort(($in['rev'] ?? 0) === $d['rev'] ? $a : $a + ['d' => $d]);
+    }
+    if ($was === 'kalenderdatei') {
+        fclose($sperre);
+        $i = substr((string) ($in['ics'] ?? ''), 0, 1500000); $r = [];
+        if (stripos($i, 'BEGIN:VCALENDAR') === false) fz_fehler(400, 'Das ist keine Kalenderdatei. Sie endet auf .ics');
+        try { $l = fz_ics_lesen($i, date('Y-m-d'), fz_tag(date('Y-m-d'), 400)); } catch (Throwable $e) { fz_fehler(400, 'Diese Kalenderdatei lässt sich nicht lesen.'); }
+        foreach ($l['e'] as $e) $r[mb_substr(trim($e['t']) ?: 'Müll', 0, 60)][$e['d']] = 1;
+        ksort($r); fz_antwort(['arten' => array_map(null, array_keys($r), array_map(fn($x) => array_slice(array_keys($x), 0, 120), array_values($r)))]);
     }
     if ($was === 'gtermin') {
         fclose($sperre); fz_gtermin($z, $in);
