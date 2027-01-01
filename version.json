@@ -1,9 +1,9 @@
 {
- "version": "2.5",
- "sha256": "05b40671481b6f2ae065173c84368966f0b41704a6f36b8c672dee531091ed27",
+ "version": "2.6",
+ "sha256": "6f42d25e36dd40764da1456481cab9aab7a9708b3b0264df50503bbf3d53ab83",
  "neu": [
-  "Preise: bei jedem Artikel eintragen, was er in welchem Geschäft kostet. Das günstigste ist hervorgehoben",
-  "Aktionspreise mit letztem Tag, danach gilt wieder der normale Preis",
-  "Angebote öffnen direkt die Aktionsseite von Billa, Hofer, Spar, Lidl, dm, Penny und Bipa"
+  "Preise von Billa und Spar kommen automatisch auf die Einkaufsliste, einmal am Tag frisch von heisse-preise.io",
+  "Beim Artikel ein anderes Produkt wählen, wenn das automatische nicht passt",
+  "Ist etwas gerade billiger geworden, steht der alte Preis dabei"
  ]
 }

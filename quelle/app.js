@@ -334,17 +334,58 @@ function angebote(){
   const eigene=laeden().map(x=>haendler(x[0])).filter(Boolean),L=[...new Set([...eigene,...Object.keys(HAENDLER)])].filter((k,i,A)=>A.findIndex(x=>HAENDLER[x]===HAENDLER[k])===i);
   fenster('Angebote',`<p class="leise" style="margin-bottom:14px">Öffnet die Aktionsseite des Geschäfts.</p><div class="angeb">${L.map(k=>link(HAENDLER[k],HNAME[k])).join('')}</div>`,'<button class="kn haupt">Fertig</button>',(a,f,b,d)=>d.close());
 }
+/* Automatische Preise für Billa und Spar: der Server holt sie einmal am Tag von heisse-preise.io und sucht passende Packungen */
+const AUTO={billa:'Billa',spar:'Spar'};
+let PR=LS.g('pr')||{e:{},stand:{}},prSig='',prT=0,prL=0;
+function preisHolen(){
+  if(sicht!=='eink'||!tok||!geladen||offline)return;
+  const L=Object.entries(D.eink).filter(([,e])=>e.offen).slice(0,150).map(([id,e])=>[id,e.t,e.abt||'',e.prod||{}]),s=heute()+JSON.stringify(L);
+  if(!L.length||s===prSig)return;
+  prSig=s;clearTimeout(prT);prT=setTimeout(async()=>{
+    try{
+      const x=await api('preise',{q:L},30);PR=x;LS.s('pr',x);if(sicht==='eink')zeig();
+      const h=$('#prh');if(h)h.innerHTML=prodZeilen(h.dataset.id);
+      if(x.holen)preisNeu();
+    }catch{setTimeout(()=>{prSig=''},60000)}
+  },300);
+}
+async function preisNeu(jetzt){
+  if(prL)return;prL=1;if(sicht==='eink')zeig();
+  try{await api('preisholen',jetzt?{jetzt:1}:{},150)}catch{}
+  prL=0;prSig='';if(sicht==='eink')zeig();
+}
+const zahl2=n=>String(+n.toFixed(2)).replace('.',','),groesse=x=>x.e==='g'?x.q>=1000?zahl2(x.q/1000)+' kg':zahl2(x.q)+' g':x.e==='ml'?x.q>=1000?zahl2(x.q/1000)+' l':zahl2(x.q)+' ml':x.e==='wg'?Math.round(x.q)+' Waschgänge':x.e==='cm'?zahl2(x.q/100)+' m':Math.round(x.q)+' Stk.';
+const prodZeilen=id=>{const e=D.eink[id];return e?Object.entries(AUTO).filter(([k])=>PR.stand?.[k]).map(([k,n])=>{const x=PR.e?.[id]?.[k];return`<button type="button" class="zeile" data-d="prod" data-v="${k}"><span class="txt">${n}${x?` <b>${euro(x.p)}</b>${x.v?' statt '+euro(x.v):''} (${groesse(x)})`:''}<br><small>${x?esc(x.n):e.prod?.[k]==='-'?'Hier wird kein Preis gezeigt':'Nichts Passendes gefunden, selbst suchen'}</small></span>${ic('vor')}</button>`}).join(''):''};
+function prodWahl(id,k){
+  const e=D.eink[id];if(!e)return;let nr=0,t;
+  const d=fenster(e.t+' bei '+AUTO[k],`<input class="feld" name="q" value="${esc(e.t)}" maxlength="80" autocomplete="off" enterkeyhint="search" aria-label="Produkt suchen" style="margin-bottom:12px"><div class="liste"><button type="button" class="zeile" data-d="nimm" data-v=""><span class="txt">Automatisch<br><small>Die günstigste passende Packung</small></span></button><button type="button" class="zeile" data-d="nimm" data-v="-"><span class="txt">Keinen Preis von ${AUTO[k]} zeigen</span></button></div><div class="liste" id="prl" style="margin-top:12px"></div>`,'',(a,f,b,d)=>{
+    if(a==='ok')return such();
+    if(a==='nimm'){d.close();tu({c:'eink',id,set:{['prod.'+k]:b.dataset.v||null}})}},'dlg2');
+  const f=$('form',d),such=async()=>{
+    const n=++nr,q=f.elements.q.value.trim(),z=$('#prl',d);if(!q)return z.innerHTML='';
+    try{const x=await api('preissuche',{l:k,q,a:e.abt||''},30);if(n!==nr||!z.isConnected)return;
+      z.innerHTML=x.e.map(y=>`<button type="button" class="zeile" data-d="nimm" data-v="${esc(y.id)}"><span class="txt">${esc(y.n)}<br><small>${groesse(y)}</small></span><b>${euro(y.p)}</b></button>`).join('')||'<div class="leer">Nichts gefunden. Probier ein anderes Wort.</div>';
+    }catch(y){if(n===nr&&z.isConnected)z.innerHTML=`<div class="leer">${esc(y.message)}</div>`}
+  };
+  f.elements.q.oninput=()=>{clearTimeout(t);t=setTimeout(such,350)};such();
+}
+const prodStand=()=>{
+  const S=Object.values(PR.stand||{}).sort(),q='<a href="https://heisse-preise.io/" target="_blank" rel="noopener noreferrer">heisse-preise.io</a>';
+  if(prL)return`<p class="leise pq">Die Preise von Billa und Spar werden geholt …</p>`;
+  if(S.length){const s=S[0].replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3');return`<p class="leise pq">Preise von Billa und Spar automatisch von ${q}, Stand ${kurzD(s)}. Gezeigt wird die günstigste passende Packung. Ein anderes Produkt wählst du beim Artikel über die Menge.</p>`}
+  return PR.fehler?`<p class="leise pq">Automatische Preise gibt es gerade nicht: ${esc(PR.fehler)} <button class="kn klein" data-a="preisNeu">Nochmal versuchen</button></p>`:'';
+};
 /* Preise je Geschäft: selbst eingetragen, sie bleiben am Artikel. Ein Aktionspreis gilt bis zum letzten Tag, danach wieder der normale. */
 const pk=l=>haendler(l)||slug(l),euro=n=>n.toFixed(2).replace('.',',')+' €',eTag=s=>zz(tnr(s)).replace(/^0/,'')+'.'+(+s.slice(5,7))+'.';
 const pZahl=t=>{const m=String(t).replace(/€|eur|\s/gi,'').match(/^(\d{0,4})(?:[.,](\d{1,2}|-|–))?$/i);if(!m||!(m[1]||m[2]))return NaN;return+((m[1]||'0')+'.'+(/\d/.test(m[2]||'')?m[2]:'0'))};
-const preise=e=>{const z={};for(const[k,x]of Object.entries(e.preis||{}))if(x?.p>0)z[k]={k,n:x.n,p:x.p,am:x.am};for(const[k,x]of Object.entries(e.akt||{}))if(x?.p>0&&x.bis>=heute())z[k]={k,n:x.n,p:x.p,bis:x.bis};return Object.values(z).sort((a,b)=>a.p-b.p||a.n.localeCompare(b.n,'de'))};
-const pZeile=e=>{
-  const P=preise(e);if(!P.length)return'';
-  const hier=eLaden&&P.find(x=>x.k===pk(eLaden)),L=hier?(P[0].p<hier.p?[hier,P[0]]:[hier]):P;
-  return`<span class="prs">${L.map(x=>`<span class="${P.length>1&&x.p===P[0].p?'best':''}${x.bis?' akt':''}">${esc(x.n)} ${euro(x.p)}${x.bis?`, Aktion bis ${x.bis===heute()?'heute':eTag(x.bis)}`:''}</span>`).join('')}</span>`;
+const preise=(e,id)=>{const z={};if(id)for(const[k,x]of Object.entries(PR.e?.[id]||{}))if(PR.stand?.[k]&&e.prod?.[k]!=='-')z[k]={k,n:AUTO[k],p:x.p,q:x.q,e:x.e,v:x.v};for(const[k,x]of Object.entries(e.preis||{}))if(x?.p>0)z[k]={k,n:x.n,p:x.p,am:x.am};for(const[k,x]of Object.entries(e.akt||{}))if(x?.p>0&&x.bis>=heute())z[k]={k,n:x.n,p:x.p,bis:x.bis};const L=Object.values(z),je=L.every(x=>x.q>0&&x.e===L[0].e);for(const x of L)x.w=je?x.p/x.q:x.p;return L.sort((a,b)=>a.w-b.w||a.n.localeCompare(b.n,'de'))};
+const pZeile=(e,id)=>{
+  const P=preise(e,id);if(!P.length)return'';
+  const hier=eLaden&&P.find(x=>x.k===pk(eLaden)),L=hier?(P[0].w<hier.w?[hier,P[0]]:[hier]):P;
+  return`<span class="prs">${L.map(x=>`<span class="${P.length>1&&x.w===P[0].w?'best':''}${x.bis||x.v?' akt':''}">${esc(x.n)} ${euro(x.p)}${x.v?' statt '+euro(x.v):''}${x.q?` <span class="nw">(${groesse(x)})</span>`:''}${x.bis?`, Aktion bis ${x.bis===heute()?'heute':eTag(x.bis)}`:''}</span>`).join('')}</span>`;
 };
 const pLaeden=e=>{const z={};for(const n of[...(e.laden?[e.laden]:[]),...laeden().map(x=>x[0]),...Object.values(e.preis||{}).map(x=>x.n),...Object.values(e.akt||{}).map(x=>x.n),...LAEDEN])z[pk(n)]??=n;return Object.entries(z)};
-const pFelder=e=>{const P=preise(e);return`<div class="f"><span>Preise</span><div class="preisl"><i></i><small>Preis</small><small>Aktion bis</small>${pLaeden(e).map(([k,n])=>{const x=P.find(y=>y.k===k);return`<b>${esc(n)}${x?.am?`<small>vom ${eTag(x.am)}</small>`:''}</b><input class="feld" data-p="${k}" data-n="${esc(n)}" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="€" aria-label="Preis bei ${esc(n)}" value="${x?euro(x.p).slice(0,-2):''}"><input class="feld" type="date" data-b="${k}" min="${heute()}" aria-label="Aktion bei ${esc(n)} bis" value="${x?.bis||''}">`}).join('')}</div></div>`};
+const pFelder=e=>{const P=preise(e);return`<details class="f"${P.length?' open':''}><summary>Preise selbst eintragen</summary><div class="preisl"><i></i><small>Preis</small><small>Aktion bis</small>${pLaeden(e).map(([k,n])=>{const x=P.find(y=>y.k===k);return`<b>${esc(n)}${x?.am?`<small>vom ${eTag(x.am)}</small>`:''}</b><input class="feld" data-p="${k}" data-n="${esc(n)}" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="€" aria-label="Preis bei ${esc(n)}" value="${x?euro(x.p).slice(0,-2):''}"><input class="feld" type="date" data-b="${k}" min="${heute()}" aria-label="Aktion bei ${esc(n)} bis" value="${x?.bis||''}">`}).join('')}</div></details>`};
 function pLesen(f,e){
   const s={},alt=preise(e);
   for(const i of $$('[data-p]',f)){
@@ -369,7 +410,7 @@ S.eink=()=>{
   return`<div class="schmal"><form class="neu" data-f="eink"><input id="einkNeu" autocomplete="off" enterkeyhint="done" placeholder="${eLaden?'Was brauchst du bei '+esc(eLaden)+'?':'z. B. 2 l Milch, Semmeln'}" aria-label="Auf die Einkaufsliste schreiben"><button class="kn haupt" aria-label="Eintragen">${ic('plus')}</button></form></div>
   ${G.length?`<div class="filter laden" role="group" aria-label="Geschäft">${[['',alle.length],...G].map(([l,n])=>`<button data-a="laden2" data-v="${esc(l)}" aria-pressed="${eLaden===l}">${esc(l||'Alles')}<small>${n}</small></button>`).join('')}</div>`:''}
   ${!eLaden?'<button class="kn klein" data-a="angebote" style="margin-bottom:16px">Angebote der Geschäfte</button>':haendler(eLaden)?`<div style="margin-bottom:16px">${link(HAENDLER[haendler(eLaden)],'Angebote bei '+esc(eLaden),'klein')}</div>`:''}
-  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>{const P=preise(e),u=[eLaden||e.laden&&P.length===1&&P[0].k===pk(e.laden)?'':e.laden,e.notiz].filter(Boolean).join(', ');return`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}${u?`<br><small>${esc(u)}</small>`:''}${pZeile(e)}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`}).join('')}</div></section>`).join('')}</div>${g.length>1?`<button class="kn klein" data-a="abtFolge" style="margin-bottom:24px">Reihenfolge der Abteilungen${eLaden?' bei '+esc(eLaden):''}</button>`:''}`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">${eLaden?'Bei '+esc(eLaden)+' ist nichts mehr zu holen.':'Die Einkaufsliste ist leer.'}</div></div>`}
+  ${g.length?`<div class="spalten">${g.map(([n,l])=>`<section><h3 class="leise" style="margin-bottom:5px">${n}</h3><div class="liste">${l.map(([id,e])=>{const P=preise(e,id),u=[eLaden||e.laden&&P.length===1&&P[0].k===pk(e.laden)?'':e.laden,e.notiz].filter(Boolean).join(', ');return`<div class="zeile"><button class="haken" data-a="kauf" data-id="${id}" aria-label="${esc(e.t)} gekauft">${ic('ok')}</button><button class="txt" data-a="kauf" data-id="${id}">${esc(e.t)}${u?`<br><small>${esc(u)}</small>`:''}${pZeile(e,id)}</button><button class="menge${e.menge?'':' leer2'}" data-a="einkEdit" data-id="${id}" aria-label="${esc(e.t)}: ${e.menge?esc(mText(e.menge))+', ändern':'Menge eintragen'}">${e.menge?esc(mText(e.menge)):ic('plus')+'Menge'}</button></div>`}).join('')}</div></section>`).join('')}</div>${prodStand()}${g.length>1?`<button class="kn klein" data-a="abtFolge" style="margin-bottom:24px">Reihenfolge der Abteilungen${eLaden?' bei '+esc(eLaden):''}</button>`:''}`:`<div class="liste schmal" style="margin-bottom:24px"><div class="leer">${eLaden?'Bei '+esc(eLaden)+' ist nichts mehr zu holen.':'Die Einkaufsliste ist leer.'}</div></div>`}
   ${zu.length?`<section><h2 style="margin-bottom:9px">Wieder auf die Liste</h2><div class="wahl">${zu.map(([id,e])=>`<button data-a="wieder" data-id="${id}">${esc(e.t)}</button>`).join('')}</div></section>`:''}`;
 };
 S.essen=()=>{
@@ -638,7 +679,7 @@ function zeig(){
   const nav=`<nav id="nav" aria-label="Bereiche">${NAV.map(([s,t,i])=>`<button data-a="geh" data-k="${s}" ${sicht===s?'aria-current="page"':''}>${ic(i)}<span>${t}</span>${zahl[s]?`<span class="zahl">${zahl[s]}</span>`:''}</button>`).join('')}</nav>`;
   k.innerHTML=`<h1>${sicht==='kal'&&!breit?kalTitel():sicht==='mehr'?'Einstellungen':NAV.find(n=>n[0]===sicht)[1]}</h1>${breit?nav:''}<span id="stand" role="status"></span>${sicht==='kal'&&!breit&&kalWeg()?'<button class="kn klein" data-a="blatt" data-n="0">Heute</button>':''}<button class="rund" data-a="geh" data-k="mehr" aria-label="Einstellungen">${ic('mehr')}</button>`;
   $('body>#nav')?.remove();if(!breit)document.body.insertAdjacentHTML('beforeend',nav);
-  m.innerHTML=S[sicht]();stand();jetztLinie();wach();
+  m.innerHTML=S[sicht]();stand();jetztLinie();wach();preisHolen();
   if(fid){const e=document.getElementById(fid);if(e){if(val!==null&&!e.readOnly)e.value=val;e.focus({preventScroll:true});try{e.setSelectionRange(sel,sel)}catch{}}}
   if(scrollY!==y)scrollTo(0,y);
 }
@@ -854,12 +895,13 @@ function einkaufen(text){
 function einkEdit(id){
   const e=D.eink[id];if(!e)return;
   const zeigE=f=>{const v=f.elements.menge.value.trim(),m=v&&mTeile(v);$$('[data-d=einheit]',f).forEach(x=>x.setAttribute('aria-pressed',!!m&&m.e===EINH[x.dataset.v]));$('[data-d=minus]',f).disabled=!m;$('[data-d=plus]',f).disabled=!!v&&!m};
-  const d=fenster(e.t,`<div class="f"><span>Menge</span><div class="stufe"><button type="button" class="kn" data-d="minus" aria-label="Weniger">−</button><input class="feld" name="menge" maxlength="40" autocomplete="off" aria-label="Menge" placeholder="keine" value="${esc(e.menge?mText(e.menge):'')}"><button type="button" class="kn" data-d="plus" aria-label="Mehr">+</button></div><div class="wahl neutral">${EINH.map((x,i)=>`<button type="button" data-d="einheit" data-v="${i}" aria-pressed="false">${x[0]==='Stk.'?'Stück':x[0]}</button>`).join('')}</div></div><div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label></div><div class="f"><span>Geschäft</span><div class="wahl neutral" data-w="laden">${['',...new Set([...laeden().map(x=>x[0]),...LAEDEN])].map(l=>`<button type="button" data-d="laden" data-v="${esc(l)}" aria-pressed="${(e.laden||'')===l}">${esc(l||'Egal')}</button>`).join('')}</div><input class="feld" name="laden" maxlength="30" autocomplete="off" aria-label="Anderes Geschäft" placeholder="Anderes Geschäft" style="margin-top:8px"></div>${pFelder(e)}<label class="f"><span>Notiz</span><input class="feld" name="notiz" maxlength="120" autocomplete="off" placeholder="z. B. die im blauen Packerl" value="${esc(e.notiz)}"></label>${link(wgwSuche(e.t),'Auf wogibtswas.at nach Angeboten suchen','klein')}`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
+  const d=fenster(e.t,`<div class="f"><span>Menge</span><div class="stufe"><button type="button" class="kn" data-d="minus" aria-label="Weniger">−</button><input class="feld" name="menge" maxlength="40" autocomplete="off" aria-label="Menge" placeholder="keine" value="${esc(e.menge?mText(e.menge):'')}"><button type="button" class="kn" data-d="plus" aria-label="Mehr">+</button></div><div class="wahl neutral">${EINH.map((x,i)=>`<button type="button" data-d="einheit" data-v="${i}" aria-pressed="false">${x[0]==='Stk.'?'Stück':x[0]}</button>`).join('')}</div></div><div class="zwei"><label class="f"><span>Was</span><input class="feld" name="t" maxlength="80" value="${esc(e.t)}"></label><label class="f"><span>Abteilung</span><select class="feld" name="abt">${opt(ABT.map(a=>[a[0],a[0]]),e.abt)}</select></label></div><div class="f"><span>Geschäft</span><div class="wahl neutral" data-w="laden">${['',...new Set([...laeden().map(x=>x[0]),...LAEDEN])].map(l=>`<button type="button" data-d="laden" data-v="${esc(l)}" aria-pressed="${(e.laden||'')===l}">${esc(l||'Egal')}</button>`).join('')}</div><input class="feld" name="laden" maxlength="30" autocomplete="off" aria-label="Anderes Geschäft" placeholder="Anderes Geschäft" style="margin-top:8px"></div>${PR.stand&&Object.keys(PR.stand).length?`<div class="f"><span>Preise heute</span><div class="liste rahmen" id="prh" data-id="${id}">${prodZeilen(id)}</div></div>`:''}${pFelder(e)}<label class="f"><span>Notiz</span><input class="feld" name="notiz" maxlength="120" autocomplete="off" placeholder="z. B. die im blauen Packerl" value="${esc(e.notiz)}"></label>${link(wgwSuche(e.t),'Auf wogibtswas.at nach Angeboten suchen','klein')}`,'<button type="button" class="kn rot" data-d="weg">Löschen</button><button class="kn haupt">Speichern</button>',(a,f,b,d)=>{
     const i=f.elements.menge,m=mTeile(i.value);
     if(a==='plus'||a==='minus'){
       if(!m){if(a==='plus'&&!i.value.trim())i.value=mBau(1,EINH[0]);return zeigE(f)}
       const st=m.e?.[2]||1,n=a==='plus'?(Math.floor(m.n/st+1e-9)+1)*st:(Math.ceil(m.n/st-1e-9)-1)*st;i.value=n>0?mBau(n,m.e,m.u):'';return zeigE(f)}
     if(a==='einheit'){const x=EINH[b.dataset.v],alt=m?.e,gr=y=>y[2]>=5;i.value=mBau(m&&!!alt&&gr(alt)===gr(x)?m.n:m&&!gr(x)&&!(alt&&gr(alt))?m.n:gr(x)?({dag:10,g:250,ml:250})[x[0]]:1,x);return zeigE(f)}
+    if(a==='prod')return prodWahl(id,b.dataset.v);
     if(a==='laden'){$$('[data-d=laden]',f).forEach(x=>x.setAttribute('aria-pressed',x===b));f.elements.laden.value=''}
     if(a==='weg'){d.close();loeschen('eink',id,e.t+' gelöscht')}
     if(a==='ok'){const t=f.elements.t.value.trim();if(!t)return;const pr=pLesen(f,e);if(!pr)return;d.close();tu({c:'eink',id,set:{...pr,...setzen(e,{t,menge:mText(i.value.trim()),abt:f.elements.abt.value,laden:f.elements.laden.value.trim()||gewaehlt(f,'laden')[0]||'',notiz:f.elements.notiz.value.trim()})}})}});
@@ -993,7 +1035,7 @@ const A={...reiseKlicks,updSehen:()=>{upd=null;zeig();updSehen()},updHolen:(b,k)
   fahrer:b=>fahrerWahl(b.id,b.s,b.k),aufg:b=>aufgForm(b.id,b.s?{d:b.s}:{}),planen:b=>planen(b.id),aufgArt:b=>{aufgArt=b.k;LS.s('aufgArt',b.k);zeig()},wBl:b=>{wAb=+b.n?plus(wAb,+b.n):heute();zeig()},essen:b=>essenForm(b.s,b.k),pers:b=>persForm(b.id),
   haken:b=>{const a=D.aufg[b.id];if(!a)return;tu({c:'aufg',id:b.id,set:a.w?{['e.'+b.s]:a.e?.[b.s]?null:1}:{fertig:a.fertig?null:heute()}})},
   kauf:b=>{const e=D.eink[b.id];if(!e)return;const m=e.menge||null;tu({c:'eink',id:b.id,set:{offen:null,menge:null,am:new Date().toISOString()}});toast(e.t+' gekauft',()=>tu({c:'eink',id:b.id,set:{offen:1,menge:m}}))},
-  laden2:b=>{eLaden=b.v;zeig()},abtFolge:()=>abtForm(),angebote:()=>angebote(),muell:b=>muellForm(b.id),
+  laden2:b=>{eLaden=b.v;zeig()},abtFolge:()=>abtForm(),angebote:()=>angebote(),preisNeu:()=>preisNeu(1),muell:b=>muellForm(b.id),
   raus:b=>{const L=muellAm(b.s).filter(([,m])=>!m.raus?.[b.s]),o=v=>L.map(([id])=>({c:'muell',id,set:{['raus.'+b.s]:v}}));tu(o(1));toast(mNamen(L)+(L.length===1?' ist draußen':' sind draußen'),()=>tu(o(null)))},
   muellDatei:()=>{const i=$('#mdatei');i.onchange=()=>{const f=i.files[0];i.value='';if(f)muellDatei(f)};i.click()},
   wieder:b=>tu({c:'eink',id:b.id,set:{offen:1,am:new Date().toISOString()}}),einkEdit:b=>einkEdit(b.id),

@@ -805,6 +805,179 @@ function fz_gtermin(array $z, array $in): void {
     } catch (FzGoogle $e) { fz_fehler($e->getCode() === 404 ? 404 : 502, $e->getCode() === 404 ? 'Diesen Termin gibt es in Google nicht mehr.' : $e->getMessage()); }
 }
 
+/* ---------- Preise von heisse-preise.io (Billa und Spar, freie Rohdaten laut Projektseite, einmal am Tag) ---------- */
+const FZ_PQUELLE = 'https://heisse-preise.io/data/latest-canonical.%s.compressed.json';
+const FZ_PLAEDEN = ['billa' => 'Billa', 'spar' => 'Spar'];
+/* Abteilung der Einkaufsliste => Warengruppen der Quelle (erste Ziffer oder ganzer Code) */
+const FZ_PGRUPPEN = ['Obst und Gemüse' => '0', 'Brot und Gebäck' => '1', 'Fleisch und Wurst' => '32|37|38|39|3B|43', 'Kühlregal' => '3', 'Tiefkühl' => '4', 'Vorrat' => '5|22|03', 'Süßes und Knabberzeug' => '6|13|03', 'Getränke' => '2', 'Drogerie und Haushalt' => '7|8', 'Haustier' => '9'];
+/* Was man einfach „Milch“ nennt, heißt im Regal anders: [Artikel, Warengruppe, muss vorkommen, darf nicht vorkommen] */
+const FZ_PWORT = [
+    ['milch|frischmilch|vollmilch|heumilch', '34', '(?:voll|frisch|heu|berg|alpen|land|weide|leicht|trink|^| )milch\b', 'laktosefrei|minus l|schoko|kakao|butterm|sauer|ziege|schaf|erdbeer|vanille|bananen|kaffee|haltbar|h milch|kondens|mager|reis|shake|drink|dessert'],
+    ['haltbarmilch|h-milch|haltbare milch', '34', 'haltbar.*milch|h milch|laenger.*milch|milch.*(?:haltbar|laenger)', 'schoko|kakao|laktosefrei|kondens'],
+    ['laktosefreie milch', '34', '(?:laktosefrei|minus l).*milch|milch.*(?:laktosefrei|minus l)', 'schoko|kakao|butterm|joghurt'],
+    ['hafermilch|haferdrink', '', 'hafer ?(?:drink|milch)|hafer.*drink', 'schoko|kakao|vanille|barista|kaffee|riegel'],
+    ['butter|teebutter', '34', '(?:tee|suessrahm|sauerrahm|heumilch|^| )butter\b', 'kraeuter|erdnuss|peanut|schmalz|knoblauch|trueffel|streichfein|streichzart|gesalzen|laktosefrei|halbfett|keks|ghee|geschmack|krapfen|pflanz|vegan|mit '],
+    ['eier?|hendleier|huehnereier', '31', '\beier\b|\w+eier\b|\bei\b', 'gekocht|gefaerbt|ostereier|wachtel|eierspeis|bunt|fluessig|schaum|salat|jausen'],
+    ['schlagobers|obers|sahne', '34', '(?:schlag|kaffee|^| )obers\b', 'vegan|hafer|soja|spray|dose|kaffeeobers|sauer|suppen|kochobers|haltbar'],
+    ['sauerrahm|rahm', '34', 'sauerrahm', 'butter|dip'],
+    ['joghurt|naturjoghurt', '34', '(?:natur ?joghurt|joghurt (?:natur|cremig|mild|3|stichfest)|^(?:\S+ ){0,3}joghurt$)', 'griech|soja|vegan|schoko|erdbeer|frucht|vanille|drink|hafer|kokos|laktosefrei'],
+    ['topfen', '34', '(?:mager|speise|gourmet|bauern|^| )topfen\b', 'creme|strudel|knoedel|dessert|schoko|frucht|vanille|kraeuter|topfengolatsche|tasche'],
+    ['mozzarella', '33|34', 'mozzarella', 'gerieben|sticks|bueffel|salat|tomate|geraspelt|mini|gerauchert|geraeuchert|scheiben|laktosefrei'],
+    ['käse|schnittkäse|käsescheiben', '33', '\b(?:gouda|edamer|emmentaler|bergbaron|butterkaese|tilsiter|geheimratskaese)\b.*(?:scheiben|gereift)?', 'gerieben|geraspelt|vegan|snack|stueck|salat|sticks|ziege'],
+    ['parmesan', '33', 'parmigiano|parmesan|grana padano', 'chips|cracker|pesto'],
+    ['frischkäse', '33|34', 'frischkaese', 'ziege|schaf'],
+    ['bananen?', '00', '\bbananen?\b', 'chips|mini|getrocknet|mus'],
+    ['äpfel|apfel', '00', '\b(?:aepfel|apfel|gala|golden delicious|braeburn|jonagold|idared|elstar|pinova|evelina)\b', 'mus|chips|ring|saft|getrocknet|granat'],
+    ['birnen?', '00', '\bbirnen?\b|williams|conference', 'mus|getrocknet|saft'],
+    ['orangen?', '00', '\borangen?\b', 'saft|getrocknet'],
+    ['zitronen?', '00', '\bzitronen?\b', 'saft|gras|melisse'],
+    ['(?:wein)?trauben?', '00', 'trauben?\b', 'getrocknet|saft|zucker'],
+    ['erdäpfel|erdapfel|kartoffeln?', '01', 'erdaepfel|kartoffel', 'suess|puree|salat|chips|knoedel|roesti|pommes|vorgekocht|geschaelt|gekocht|ofen|grill|babykart'],
+    ['karotten?|möhren?', '01', 'karotten?\b', 'saft|gerieben|mus|salat|erbsen'],
+    ['zwiebeln?', '01', '(?:gelbe |speise|^| )zwiebeln?\b', 'rot|jung|roest|schalotte|geschnitten|weiss|frueh|lauch'],
+    ['knoblauch', '01', 'knoblauch', 'granul|pulver|oel|butter|zopf|geschaelt|schwarz|baguette'],
+    ['paradeiser|tomaten?|rispenparadeiser|rispentomaten', '01', 'paradeiser|tomaten?\b|rispe', 'getrocknet|passiert|salsa|sauce|mark|ketchup|cherry|cocktail|datteln?|mini|snack|salat'],
+    ['gurken?|salatgurken?', '01', '\b(?:salat|feld)?gurken?\b', 'essig|gewuerz|salz|cornichon|mini|snack|salat'],
+    ['paprika', '01', '\bpaprika', 'pulver|gefuellt|chips|snack|edelsuess|mini|geschnitten'],
+    ['salat|häuptelsalat|eisbergsalat|eissalat|kopfsalat', '01|02', '(?:haeuptel|eisberg|kopf|eis)salat|salatherzen', 'dressing|mix|schuessel'],
+    ['semmeln?|handsemmeln?|kaisersemmeln?', '1', '(?:hand|kaiser|knopf|korn|^| )semmeln?\b', 'broesel|knoedel|wuerfel|glutenfrei'],
+    ['brot|schwarzbrot|bauernbrot|hausbrot', '11', '(?:bauern|haus|misch|roggen|schwarz|land|sauerteig|^| )brot\b', 'knaecke|glutenfrei|aufstrich|chips|weckerl|toast|protein|eiweiss'],
+    ['toast|toastbrot|buttertoast', '10|11', 'toast', 'glutenfrei|schinken|burger|sandwich|mini|protein'],
+    ['mehl|weizenmehl|glattes mehl', '59|52', '(?:weizen|universal|glatt).*mehl|mehl.*(?:glatt|universal|griffig|weizen)', 'vollkorn|dinkel|roggen|glutenfrei|mandel|kokos|broesel'],
+    ['zucker|kristallzucker|feinkristallzucker', '5E|52', '(?:kristall|gelier|back|^| )zucker\b', 'vanille|gelier|puder|staub|braun|rohr|wuerfel|birken|trauben|kokos|hagel|ersatz'],
+    ['salz', '55', '\b(?:tafel|speise|siede|jod|kristall|voll)*salz\b', 'kala|natrium|stangen|meer|himalaya|kraeuter|gewuerz|grob|streuer|muehle|brezel|fleur|nudel'],
+    ['nudeln?|pasta|teigwaren', '5B', 'penne|spaghetti|fusilli|spiralen|hoernchen|farfalle|rigatoni|nudeln', 'glutenfrei|sauce|sugo|vollkorn|linsen|kichererbsen|fertig|instant|dinkel|suppen|reisnudeln|glas|mie|lasagne'],
+    ['spaghetti', '5B', 'spaghetti|spaghettini', 'glutenfrei|sauce|sugo|vollkorn|linsen|fix|bolognese|miracoli|dinkel'],
+    ['reis|langkornreis', '5B', '(?:langkorn|rund|basmati|jasmin|parboiled|risotto|^| )reis\b', 'waffel|milch|nudel|express|minuten|essig|drink|wild|sushi'],
+    ['öl|sonnenblumenöl|pflanzenöl', '53', '(?:sonnenblumen|raps|pflanzen|maiskeim)oel', 'bio|spray|kalt|brat'],
+    ['olivenöl', '53', 'olivenoel', 'spray|brat|trueffel|knoblauch|zitrone|basilikum|chili'],
+    ['essig', '53', 'essig\b', 'balsam|essenz|reiniger|crema'],
+    ['kaffee|bohnenkaffee|kaffeebohnen', '22', '(?:kaffee|espresso|bohne|crema)', 'kapsel|pads|loeslich|instant|eis|filter|cappuccino|latte|milch|weisser|ersatz|3in1|2in1|sticks|entkalk|nescafe|dose'],
+    ['mineralwasser|mineral|wasser', '26', 'mineralwasser|wasser|prickelnd|still|mild', 'geschmack|zitrone|lemon|holunder|himbeer|sport|emotion|plus|fresh|apfel|pfirsich|orange|flavour|balance|ginger|kraeuter'],
+    ['bier', '21', 'maerzen|lager|helles|bier|pils', 'alkoholfrei|radler|weizen|weiss|natur|zitrone|0 0|ipa|stout|sour|ale\b|biere'],
+    ['orangensaft', '20', 'orangen?saft\b|orange.*100|orange.*saft\b', 'nektar|limonade|mango|karotte|multi|maracuja'],
+    ['apfelsaft', '20', 'apfelsaft', 'gespritzt|karotte|mango|birne|trueb'],
+    ['cola', '20', '\bcola\b', 'light|zero|cherry|vanille|mix|orange|lemon|sirup|koffeinfrei|eis'],
+    ['klopapier|toilettenpapier|wc-papier|häuslpapier', '84', 'toiletten ?papier|wc papier|klopapier', 'feucht|halter|nass'],
+    ['küchenrollen?', '84', 'kuechenrolle|haushaltsrolle|kuechentuch|wischtuch', 'halter|mikrofaser'],
+    ['taschentücher', '89', 'taschentuecher', 'box|balsam|feucht|menthol'],
+    ['waschmittel|vollwaschmittel', '8A', 'waschmittel|waschgaenge|vollwasch|color', 'weichspueler|wolle|fein|handwasch|reisetube|entfaerber|schwarz|farb.*fang'],
+    ['weichspüler', '8A', 'weichspueler', 'tuecher'],
+    ['spülmittel|geschirrspülmittel', '88', '(?:geschirr)?spuelmittel|handgeschirr', 'tabs|maschine|salz|klar'],
+    ['(?:geschirrspül|spülmaschinen|geschirr)?tabs', '88|83', '(?:geschirr|spuel|somat|finish|all in|tabs)', 'wc|entkalk|klar|salz|pfleg|gebiss|wasch|deo|mittel'],
+    ['müllsäcke|müllsack|müllbeutel', '86', 'muell(?:saecke|sack|beutel)', 'bio'],
+    ['zahnpasta|zahncreme', '76', 'zahn(?:pasta|creme|pasten)', 'kinder|buerste|junior|kids|prothese|haft'],
+    ['shampoo', '73', 'shampoo', 'trocken|hund|katze|baby|festes'],
+    ['duschgel', '78', 'dusch(?:gel|bad)|cremedusche', 'kinder|haube'],
+    ['faschiertes|hackfleisch|faschiertes gemischt', '32', 'faschiert', 'laibchen|vegan|balls|pute|huhn|hendl|lamm|burger'],
+    ['hühnerfilet|hendlfilet|hühnerbrust|hendlbrust|huhn|hendl|hühnerfleisch', '32', '(?:huehner|hendl).*(?:filet|brust|innenfilet)', 'roma|schnitzel|mariniert|paniert|gewuerzt|geraeuchert|schinken|tk|spiess|keule|natur gebraten'],
+    ['schinken', '37|38', 'schinken\b', 'pute|huhn|hendl|roh|prosciutto|serrano|speck|wuerfel|streifen|vegan|fleck'],
+    ['extrawurst|extra', '37|38', 'extra ?wurst', 'vegan|pute|huhn|gefluegel|pikant'],
+    ['frankfurter|würstel', '37|38', 'frankfurter|wuerstel', 'vegan|pute|huhn|gefluegel|kaese|grill|brat|kren|schlafrock'],
+    ['lachs|räucherlachs|lachsfilet', '39|43', 'lachs', 'forelle|ersatz|aufstrich|tatar|seelachs|salat'],
+    ['thunfisch', '57', 'thunfisch', 'oliven|salat|dressing|katze|creme|mais|bohnen|mexic|pizza|snack|curry|puttanesca|gemuese|pikant|chili|tomat'],
+    ['pommes|pommes frites', '45', 'pommes|frites', 'suess|kroketten|wedges'],
+    ['pizza|tiefkühlpizza', '46', 'pizza', 'baguette|teig|snack|mini|glutenfrei|burger|stangerl'],
+    ['chips|kartoffelchips', '63', '\bchips\b', 'linsen|gemuese|tortilla|bananen|apfel|protein|mais|kichererbsen|nacho|brot'],
+    ['schokolade|milchschokolade', '64', '(?:vollmilch|milch|alpenmilch).*', 'biscuit|keks|riegel|hase|nikolo|linsen|pralinen|waffel|minis|ostern|weihnacht|snack|rosinen|nuss|eier|bonbon'],
+    ['honig', '56', 'honig\b', 'musli|senf|creme|akazien|manuka|kastanien'],
+    ['marmelade', '56', 'marmelade|konfituere|fruchtaufstrich', 'diaet|mini|portion'],
+    ['müsli', '5A', 'muesli', 'riegel|drink|protein|to go'],
+    ['haferflocken', '5A|59', 'haferflocken', 'glutenfrei|porridge|riegel|schoko'],
+    ['tomatensauce|passierte tomaten|paradeissauce|polpa|passata', '57|5B|5C', 'passiert|passata|polpa|tomatensauce', 'fisch|sardinen|thunfisch|ravioli|bohnen'],
+    ['prosecco', '23', 'prosecco', 'alkoholfrei|aperol|dose|hugo|0 0'],
+    ['sekt', '23', 'sekt\b', 'alkoholfrei|aperol|dose|hugo|0 0|orange'],
+    ['eistee', '20', 'eistee', 'zero|light|pulver'],
+    ['gummibärchen|gummibärli|gummizeug', '64', 'goldbaeren|gummib|fruchtgummi', 'vegan|minis'],
+    ['pesto', '5B|5C|57', 'pesto', 'gnocchi|tortelli|ravioli|nudel'],
+    ['katzenfutter', '91|9', 'katze|\bcat\b|whiskas|felix|sheba|kitekat', 'streu|snack|stick|milch|spielzeug|leckerli|kratz|gras|napf'],
+    ['katzenstreu|streu', '9', 'streu', 'hamster|voegel|klein'],
+    ['hundefutter', '9', 'hund|\bdog\b|pedigree|cesar|frolic', 'snack|stick|kau|leckerli|spielzeug|katze|beutel|napf|leine'],
+];
+function fz_pnorm(string $t): string {
+    $t = strtr(mb_strtolower($t), ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss', 'é' => 'e', 'è' => 'e', 'ê' => 'e', 'à' => 'a', 'á' => 'a', 'ñ' => 'n', 'ç' => 'c', 'î' => 'i', 'ô' => 'o', 'û' => 'u', "'" => '', '’' => '', '´' => '', '`' => '']);
+    return trim((string) preg_replace('/[^a-z0-9]+/', ' ', $t));
+}
+function fz_pstamm(string $w): string { return strlen($w) > 4 ? (string) preg_replace('/(?:en|n|e)$/', '', $w) : $w; }
+function fz_pcode(string $c, string $gruppen): bool {
+    foreach (explode('|', $gruppen) as $g) if (strncmp($c, $g, strlen($g)) === 0) return true;
+    return false;
+}
+/* Kompakte Rohdaten => Zeilen: normierter Name, Nummer, Name, Preis, Gruppe, Einheit, Menge, seit, vorher, bio */
+function fz_plesen(string $json): array {
+    $j = json_decode($json, true);
+    if (!is_array($j) || !is_array($j['data'] ?? null) || !is_array($j['dates'] ?? null) || !is_array($j['stores'] ?? null)) return ['fehler' => 'Die Preisdaten haben ein anderes Format als erwartet.'];
+    $d = $j['data']; $D = $j['dates']; $n = (int) ($j['n'] ?? 0); $i = 0; $m = count($d); $r = []; $st = $D ? max($D) : ''; unset($j);
+    for ($l = 0; $l < $n; $l++) {
+        $k = (int) ($d[$i + 5] ?? -1); if ($k < 0 || $i + 11 + 2 * $k > $m) return ['fehler' => 'Die Preisdaten sind unvollständig.'];
+        [$id, $name, $cat, $weg] = [(string) $d[$i + 1], trim((string) preg_replace('/\s+/', ' ', (string) $d[$i + 2])), (string) $d[$i + 3], $d[$i + 4]];
+        $a = $i + 6; $i = $a + 2 * $k;
+        $p = $k ? (float) $d[$a + 1] : 0.0; $seit = $k ? (string) ($D[$d[$a]] ?? '') : ''; $vor = $k > 1 ? (float) $d[$a + 3] : 0.0;
+        $e = strtolower((string) ($d[$i] ?? '')); $q = (float) ($d[$i + 1] ?? 0); $bio = $d[$i + 3] ? 1 : 0; $i += 5;
+        if ($weg || $p <= 0 || $name === '') continue;
+        if ($e === 'kg' || $e === 'l') { $q *= 1000; $e = $e === 'l' ? 'ml' : 'g'; } elseif (!in_array($e, ['g', 'ml', 'cm', 'wg'], true)) $e = 'stk';
+        $r[] = fz_pnorm($name) . "\t" . implode("\t", [$id, $name, $p, $cat, $e, $q, $seit, $vor, $bio]);
+    }
+    return ['z' => $r, 'stand' => $st];
+}
+function fz_pzeile(string $z): array {
+    $x = explode("\t", $z);
+    return ['s' => $x[0], 'id' => $x[1], 'n' => $x[2], 'p' => (float) $x[3], 'c' => $x[4], 'e' => $x[5], 'q' => (float) $x[6], 'd' => $x[7], 'v' => (float) $x[8], 'b' => $x[9] === '1'];
+}
+function fz_ptreffer(array $Z, string $name, string $abt): array {
+    $q = fz_pnorm($name); $bio = (bool) preg_match('/\bbio\b/', $q); $q = trim((string) preg_replace('/\b(?:bio|frische?[rs]?|grosse?|kleine?|gute?|und|mit|fuer|vom|von|oder|der|die|das|ein|eine)\b|\b\d+(?: ?(?:g|kg|dag|l|ml|cl|stk|er))?\b/', ' ', $q));
+    $q = (string) preg_replace('/\s+/', ' ', $q); if (strlen($q) < 2) return [];
+    $regel = null; $roh = trim((string) preg_replace('/\bbio\b/iu', '', mb_strtolower($name)));
+    foreach (FZ_PWORT as $w) if (preg_match('/^(?:' . $w[0] . ')$/u', $roh)) { $regel = $w; break; }
+    $T = [];
+    if ($regel) foreach ($Z as $z) {
+        $t = strtok($z, "\t"); if (!preg_match('/' . $regel[2] . '/', $t) || preg_match('/' . $regel[3] . '/', $t)) continue;
+        $x = fz_pzeile($z); if (($regel[1] === '' || fz_pcode($x['c'], $regel[1])) && (!$bio || $x['b'])) $T[] = $x;
+    }
+    if ($T) return $T;
+    $W = array_values(array_filter(explode(' ', $q), fn($w) => strlen($w) > 1)); if (!$W) return [];
+    $S = array_map('fz_pstamm', $W); $gr = FZ_PGRUPPEN[$abt] ?? ''; $fund = [];
+    foreach ($Z as $z) {
+        $t = strtok($z, "\t"); foreach ($S as $s) if (strpos($t, $s) === false) continue 2;
+        $g = 2; $N = array_map('fz_pstamm', explode(' ', $t));
+        foreach ($S as $s) { if (in_array($s, $N, true)) continue; $ok = false; if (strlen($s) > 3) foreach ($N as $x) if (substr($x, -strlen($s)) === $s) { $ok = true; break; } if (!$ok) continue 2; $g = 1; }
+        $x = fz_pzeile($z); if ($bio && !$x['b'] || $x['c'] === '51' && !preg_match('/baby|brei/', $q)) continue;
+        if ($abt === 'Fleisch und Wurst' && preg_match('/vegan|vegetar|veggie|pflanz/', $t) && !preg_match('/vegan|vegetar|veggie|pflanz/', $q)) continue;
+        $passt = $gr !== '' && fz_pcode($x['c'], $gr); if (!$passt && ($g < 2 || $abt === 'Obst und Gemüse')) continue;
+        $fund[($passt ? 2 : 0) + ($g - 1)][] = $x;
+    }
+    foreach ([3, 2, 1, 0] as $g) if (!empty($fund[$g])) return $fund[$g];
+    return [];
+}
+/* Aus den Treffern das günstigste in üblicher Packungsgröße */
+function fz_pbest(array $T): ?array {
+    if (!$T) return null;
+    $E = []; foreach ($T as $x) $E[$x['e']][] = $x; uasort($E, fn($a, $b) => count($b) <=> count($a)); $T = reset($E);
+    $Q = array_column($T, 'q'); sort($Q); $m = $Q[intdiv(count($Q), 2)] ?: 1;
+    $T = array_values(array_filter($T, fn($x) => $x['q'] >= $m * .5 && $x['q'] <= $m * 2.1)) ?: $T;
+    usort($T, fn($a, $b) => $a['p'] / max($a['q'], .001) <=> $b['p'] / max($b['q'], .001));
+    return $T[0];
+}
+function fz_pgroesse(array $x): array { return ['id' => $x['id'], 'n' => $x['n'], 'p' => $x['p'], 'q' => $x['q'], 'e' => $x['e']]; }
+function fz_pdatei(string $l): array {
+    $f = FZ_ORDNER . "/preise-$l.php"; if (!is_file($f)) return [];
+    $z = explode("\n", (string) file_get_contents($f)); array_shift($z); return $z;
+}
+/* Fällig ist einmal am Tag ab 8 Uhr, nach einem Fehler frühestens nach einer Stunde wieder */
+function fz_pfaellig(array $s): bool {
+    $ab = strtotime(date('G') < 8 ? 'yesterday 08:00' : 'today 08:00');
+    return ($s['am'] ?? 0) < $ab && ($s['versuch'] ?? 0) < time() - 3600;
+}
+function fz_pabruf(string $l): array {
+    if (!function_exists('curl_init')) return ['fehler' => 'Auf dem Server fehlt cURL.'];
+    $t = ''; $c = curl_init(sprintf(FZ_PQUELLE, $l));
+    curl_setopt_array($c, [CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 50, CURLOPT_ENCODING => '', CURLOPT_USERAGENT => 'Familienzentrale (private Einkaufsliste, ein Abruf am Tag)',
+        CURLOPT_WRITEFUNCTION => function ($c, $s) use (&$t) { $t .= $s; return strlen($t) > 60000000 ? 0 : strlen($s); }]);
+    $ok = curl_exec($c); $code = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+    if ($ok === false || $code !== 200) return ['fehler' => $code && $code !== 200 ? "heisse-preise.io antwortet mit Code $code." : 'heisse-preise.io ist gerade nicht erreichbar.'];
+    return fz_plesen($t);
+}
+
 /* ---------- Anfragen ---------- */
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
@@ -897,6 +1070,45 @@ if (isset($_GET['api'])) {
         }
         $t = fz_google_termine($z, $x); $rev = md5((string) json_encode($t));
         fz_antwort(['rev' => $rev] + ($api ? ['w' => 1] : []) + (!empty($r['d']) ? ['d' => 1] : []) + (!empty($r['rest']) || !empty($r['warte']) && !empty($in['jetzt']) ? ['warte' => 1] : []) + (($in['rev'] ?? '') === $rev ? [] : ['e' => (object) $t]));
+    }
+    if ($was === 'preisholen') {
+        $s = fz_lesen('preise') ?? [];
+        if (!fz_pfaellig($s) && (empty($in['jetzt']) || ($s['versuch'] ?? 0) > time() - 60)) fz_antwort(['ok' => 1]);
+        $s['versuch'] = time(); fz_schreiben('preise', $s); fclose($sperre);
+        @set_time_limit(150); @ini_set('memory_limit', '512M'); ignore_user_abort(true); $f = '';
+        foreach (FZ_PLAEDEN as $l => $n) {
+            $r = fz_pabruf($l); if (!isset($r['fehler']) && count($r['z']) < 500) $r = ['fehler' => "Für $n sind gerade keine Preise da."];
+            if (isset($r['fehler'])) { $f = $r['fehler']; continue; }
+            $ziel = FZ_ORDNER . "/preise-$l.php"; $tmp = "$ziel." . bin2hex(random_bytes(4)) . '.tmp.php'; $inhalt = "<?php http_response_code(404); exit; ?>\n" . str_replace('<?', '', implode("\n", $r['z']));
+            if (@file_put_contents($tmp, $inhalt) !== strlen($inhalt) || !@rename($tmp, $ziel)) { @unlink($tmp); $f = 'Die Preise konnten nicht gespeichert werden.'; continue; }
+            $s['stand'][$l] = $r['stand'];
+        }
+        $s['fehler'] = $f; if ($f === '') $s['am'] = time();
+        $sperre = fz_sperre(); fz_schreiben('preise', $s); fz_antwort(['ok' => $f === '' ? 1 : 0]);
+    }
+    if ($was === 'preise' || $was === 'preissuche') {
+        $s = fz_lesen('preise') ?? []; fclose($sperre); $alt = date('Ymd', time() - 10 * 86400); $e = []; $st = [];
+        foreach (FZ_PLAEDEN as $l => $n) if (($s['stand'][$l] ?? '') >= $alt) $st[$l] = $s['stand'][$l];   // zu alte Preise lieber gar nicht
+        if ($was === 'preissuche') {
+            $l = (string) ($in['l'] ?? ''); $q = mb_substr((string) ($in['q'] ?? ''), 0, 80); if (!isset($st[$l])) fz_antwort(['e' => []]);
+            $Z = fz_pdatei($l); $T = fz_ptreffer($Z, $q, (string) ($in['a'] ?? '')); usort($T, fn($a, $b) => $a['p'] / max($a['q'], .001) <=> $b['p'] / max($b['q'], .001));
+            $r = []; foreach (array_slice($T, 0, 40) as $x) $r[$x['id']] = fz_pgroesse($x);
+            $W = array_filter(array_map('fz_pstamm', explode(' ', fz_pnorm($q)))); $M = [];
+            if ($W) foreach ($Z as $z) { $t = strtok($z, "\t"); foreach ($W as $w) if (strpos($t, $w) === false) continue 2; $x = fz_pzeile($z); if (!isset($r[$x['id']])) $M[] = $x; if (count($M) > 400) break; }
+            usort($M, fn($a, $b) => strlen($a['s']) <=> strlen($b['s'])); foreach (array_slice($M, 0, 40) as $x) $r[$x['id']] = fz_pgroesse($x);
+            fz_antwort(['e' => array_values($r)]);
+        }
+        foreach ($st as $l => $stand) {
+            $Z = fz_pdatei($l); $frisch = date('Ymd', (int) strtotime($stand) - 14 * 86400);
+            foreach (array_slice(is_array($in['q'] ?? null) ? $in['q'] : [], 0, 150) as $x) {
+                if (!is_array($x) || !is_string($x[0] ?? null) || !is_string($x[1] ?? null)) continue;
+                $w = (string) (is_array($x[3] ?? null) && is_scalar($x[3][$l] ?? '') ? $x[3][$l] ?? '' : ''); if ($w === '-') continue;
+                $b = null; if ($w !== '') foreach ($Z as $z) if (strpos($z, "\t$w\t") !== false && ($y = fz_pzeile($z))['id'] === $w) { $b = $y; break; }
+                $fest = $b !== null; $b ??= fz_pbest(fz_ptreffer($Z, mb_substr($x[1], 0, 80), (string) ($x[2] ?? ''))); if (!$b) continue;
+                $e[$x[0]][$l] = fz_pgroesse($b) + ($fest ? ['f' => 1] : []) + ($b['v'] > $b['p'] && $b['d'] >= $frisch ? ['v' => $b['v']] : []);
+            }
+        }
+        fz_antwort(['e' => (object) $e, 'stand' => (object) $st] + (fz_pfaellig($s) ? ['holen' => 1] : []) + (!empty($s['fehler']) ? ['fehler' => $s['fehler']] : []));
     }
     if ($tafel) fz_fehler(403, 'Das geht nur auf einem angemeldeten Gerät, nicht über den Dashboard-Link.');
     if ($was === 'links' || $was === 'linkneu') {

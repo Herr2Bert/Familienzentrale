@@ -245,3 +245,6 @@ svg.tn{width:22px;height:22px;flex:none;fill:currentColor}
 a.kn{color:inherit;text-decoration:none}.angeb{display:grid;grid-template-columns:1fr 1fr;gap:8px}dialog .kn.klein[href]{white-space:normal;text-align:center}
 .prs{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px;font-size:14.5px;color:var(--leise);font-variant-numeric:tabular-nums}.prs .best{color:var(--tinte);font-weight:600}.prs .akt{color:var(--warn)}
 .preisl{display:grid;grid-template-columns:minmax(0,1fr) 84px 148px;gap:8px;align-items:center}.preisl b{font-weight:400;overflow-wrap:anywhere;line-height:1.2}.preisl small{color:var(--leise);font-size:14px;display:block}.preisl .feld{min-width:0;width:100%;padding-left:9px;padding-right:9px;font-variant-numeric:tabular-nums}
+.pq{font-size:14.5px;max-width:640px;margin-bottom:16px}.pq .kn{margin:6px 0 0;display:block}.rahmen{border:1px solid var(--linie)}.rahmen .txt b{font-weight:600}
+details.f summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--akzent);font-weight:600;list-style:none}details.f summary::-webkit-details-marker{display:none}details.f summary::after{content:'+';margin-left:8px;font-size:20px}details.f[open] summary::after{content:'−'}
+.nw{white-space:nowrap}.pq a{color:inherit}
