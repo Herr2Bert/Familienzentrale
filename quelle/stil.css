@@ -260,3 +260,5 @@ details.f summary{cursor:pointer;min-height:44px;display:flex;align-items:center
 .tb.gross{min-height:112px;background:var(--akzent);color:var(--aufakzent);border-left:0;padding-left:16px}.tb.gross .tbn{width:112px}.tb.gross .tbn b{font-size:60px}.tb.gross .tbn b.w{font-size:32px}.tb.gross b,.tb.gross small{color:inherit}.tb.gross .tbt b{font-size:22px}
 .tbl{margin:-8px 0 20px}
 @media(max-width:899px){.kl .reiter{flex:1;min-width:0}.kl .reiter button{flex:1;padding:7px 4px;font-size:15.5px;text-align:center}}
+.cd b,.tbn b{white-space:nowrap;overflow-wrap:normal}.cd b{flex:none}.cds:has(.cd:nth-child(2)) .cd:has(br) b{min-width:50px;text-align:center}
+@media(max-width:899px){.cd{padding:9px 10px;gap:9px}.cd:has(br) b{font-size:28px}}
