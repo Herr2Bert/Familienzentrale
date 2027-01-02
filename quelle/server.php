@@ -983,7 +983,7 @@ function fz_pabruf(string $l): array {
 }
 
 /* ---------- Texterkennung für Rechnungen: einmal aus der Ablage geholt, liegt dann in daten/lesen ---------- */
-const FZ_LESEN = ['tesseract.js' => '6795ee3bde03681e64fa4ddd747c4d9acb388bb9f5e35870fe71dd22feaa1ea1', 'worker.js' => 'f113187fae220d9f895d7bd28d2b94d7640261ae91031b0d6005c2773fcb9861', 'kern.js' => 'c58b46a4c796c0b8afccf77591d5b875b6896b45d402bbce8caa6f5362447b38', 'deu.traineddata.gz' => '306c4280d0cbed46fbff727486bd43b92730181bae80f56941a091f363bdf28b'];
+const FZ_LESEN = ['ort.js' => '63a7b31b3c58e6f838a90ce0b48c5bcac4d19782f0b469a79880b6814f28c17a', 'kern.mjs' => '30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3', 'arbeiter.js' => '735b05d170b0915e0c664216f24862688f2b24e50d1ff3fb361da98d15a89fbc', 'kern.wasm.gz' => 'ff3ceb5edf9744c42bf1467c8fe7d23c42b571ab7ada82a0dcdbad635964c3f9', 'finden.onnx.gz' => '674b87cab1241686c0cdbb595d3f65cf0ecdc20154683024c1df4794109b514b', 'lesen.onnx.gz' => '8427dd36fedef763eb40676625377ae47cdec048ab990751987d79931efca506'];
 function fz_lesen_da(string $n): bool { $f = FZ_ORDNER . "/lesen/$n"; return is_file($f) && is_file("$f.ok") && file_get_contents("$f.ok") === FZ_LESEN[$n]; }
 
 /* ---------- Anfragen ---------- */
@@ -1091,6 +1091,7 @@ if (isset($_GET['api'])) {
                 if (@file_put_contents($tmp, $t) !== strlen($t) || !@rename($tmp, "$o/$n")) { @unlink($tmp); fz_fehler(500, 'Die Texterkennung konnte nicht gespeichert werden. Ist auf dem Webspace noch Platz?'); }
                 file_put_contents("$o/$n.ok", FZ_LESEN[$n]);
             }
+            foreach (glob("$o/*") ?: [] as $f) if (!isset(FZ_LESEN[preg_replace('/\.ok$/', '', basename($f))]) && filemtime($f) < time() - 600) @unlink($f);
         }
         fz_antwort(['ok' => 1]);
     }
@@ -1259,8 +1260,9 @@ if (isset($_GET['ical'])) {
 if (isset($_GET['lesen'])) {
     $n = basename((string) $_GET['lesen']);
     if (!isset(FZ_LESEN[$n]) || !fz_lesen_da($n)) { http_response_code(404); exit; }
-    header('Content-Type: ' . (substr($n, -3) === '.js' ? 'text/javascript' : 'application/octet-stream'));
-    header('Cache-Control: private, max-age=2592000'); header('Content-Length: ' . filesize(FZ_ORDNER . "/lesen/$n"));
+    header('Content-Type: ' . (substr($n, -2) === 'js' ? 'text/javascript' : 'application/octet-stream'));
+    header('Cache-Control: private, max-age=2592000'); header('Content-Length: ' . filesize(FZ_ORDNER . "/lesen/$n")); header('X-Content-Type-Options: nosniff');
+    while (ob_get_level()) ob_end_clean();
     header("Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data:");
     readfile(FZ_ORDNER . "/lesen/$n"); exit;
 }

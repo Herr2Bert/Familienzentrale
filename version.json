@@ -1,7 +1,10 @@
 {
- "version": "3.0",
- "sha256": "4b96519cdd5e8ea6765f11a83a9cb47719b52c1bbf02f5d598128a56075a2dce",
+ "version": "3.1",
+ "sha256": "c0d3413bae318634ae9d0e9876c0b8fa750a74a2be0da616e1ed76a7ae43629f",
  "neu": [
-  "Die Zahlen bei den Countdowns auf der Startseite brechen nicht mehr um"
+  "Rechnungen werden mit einer neuen, viel genaueren Texterkennung gelesen, auch schief, dunkel oder unscharf fotografiert",
+  "Gutscheine und Rabatte werden als Abzug erkannt, Stückzahlen wie 2 x 0,79 ebenso",
+  "Die Artikel gelten nur noch als stimmig, wenn die Summe wirklich gelesen wurde",
+  "Mehrere Fotos eines langen Zettels dürfen sich überlappen"
  ]
 }
